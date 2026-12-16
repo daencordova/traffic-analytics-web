@@ -1,0 +1,56 @@
+# Traffic Analytics — Landing page
+
+Sitio estático de presentación de **Traffic Analytics**, un prototipo funcional
+venezolano de visión artificial en CPU para convertir video de tráfico en datos
+útiles: conteo, clasificación, velocidad y flujo vehicular.
+
+- Landing publicada: <https://daencordova.github.io/traffic-analytics-web/>
+- Código de la aplicación: repositorio privado separado (`traffic-analytics`)
+
+## Contenido
+
+- `site/`: HTML, CSS, JavaScript, fuentes, imágenes, Three.js vendorizado y
+  pósters de respaldo. No requiere build ni depende de CDN externos.
+- `.github/workflows/pages.yml`: publica `site/` en GitHub Pages en cada push a
+  `main`.
+- `README.md` y `.gitignore`: documentación y limpieza del repositorio.
+
+La landing incluye dos escenas 3D ilustrativas:
+
+- **Actual**: avenida costera con vehículos clasificados, puerta virtual y
+  métricas simuladas de conteo, velocidad media y flujo.
+- **Conceptual**: cruce urbano con semáforos, peatones y eventos simulados de
+  exceso de velocidad, luz roja y motociclista sin casco. Está etiquetada como
+  `Conceptual · no implementado`.
+
+Las animaciones son ilustrativas y los datos son simulados. El sitio muestra
+imágenes estáticas de respaldo cuando no hay WebGL o el usuario prefiere
+movimiento reducido.
+
+## Vista previa local
+
+Desde la raíz del repositorio:
+
+```bash
+python3 -m http.server 8000 --directory site
+```
+
+Luego abre <http://localhost:8000/>. Para entrar directamente a la escena
+conceptual usa `http://localhost:8000/?scene=concept`.
+
+## Publicación
+
+El despliegue usa **GitHub Actions**. En el repositorio:
+
+1. Abre **Settings → Pages**.
+2. En **Build and deployment → Source**, selecciona **GitHub Actions**.
+3. Haz push a `main` o ejecuta manualmente el workflow **Deploy landing page**
+   desde la pestaña **Actions**.
+
+La URL pública es <https://daencordova.github.io/traffic-analytics-web/>. Los
+metadatos canónicos y de Open Graph en `site/index.html` apuntan a esa URL.
+
+## Contacto
+
+- Correo: <daencordova@gmail.com>
+- WhatsApp: [+58 424-847-9588](https://wa.me/584248479588)

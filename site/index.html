@@ -1,0 +1,206 @@
+<!doctype html>
+<html lang="es-VE">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Traffic Analytics — El tráfico, convertido en datos útiles</title>
+  <meta name="description" content="Visión artificial en CPU para detección y seguimiento de vehículos, clasificación por tipo, puertas virtuales, conteo, velocidad y flujo. Prototipo funcional venezolano, sin nube ni GPU.">
+  <meta name="theme-color" content="#070d12">
+  <link rel="canonical" href="https://daencordova.github.io/traffic-analytics-web/">
+  <meta property="og:type" content="website">
+  <meta property="og:locale" content="es_VE">
+  <meta property="og:site_name" content="Traffic Analytics">
+  <meta property="og:url" content="https://daencordova.github.io/traffic-analytics-web/">
+  <meta property="og:title" content="Traffic Analytics — El tráfico, convertido en datos útiles">
+  <meta property="og:description" content="Detección y seguimiento de vehículos, clasificación por tipo, puertas virtuales, conteo, velocidad y flujo con visión artificial en CPU. Prototipo funcional venezolano.">
+  <meta property="og:image" content="https://daencordova.github.io/traffic-analytics-web/assets/img/og-image.jpg">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="Traffic Analytics: el tráfico convertido en datos útiles. Ilustración 3D de una avenida costera al atardecer con vehículos y puertas virtuales.">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="Traffic Analytics — El tráfico, convertido en datos útiles">
+  <meta name="twitter:description" content="Detección y seguimiento de vehículos, clasificación por tipo, puertas virtuales, conteo, velocidad y flujo con visión artificial en CPU.">
+  <meta name="twitter:image" content="https://daencordova.github.io/traffic-analytics-web/assets/img/og-image.jpg">
+  <link rel="icon" type="image/svg+xml" href="assets/favicon.svg">
+  <link rel="icon" href="favicon.ico" sizes="any">
+  <link rel="preload" href="assets/fonts/inter-var.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" as="image" href="assets/img/hero-3d-poster.webp">
+  <link rel="stylesheet" href="styles.css">
+  <script>document.documentElement.classList.add("js");</script>
+  <script src="config.js" defer></script>
+  <script src="script.js" defer></script>
+  <script type="module" src="scene.js"></script>
+</head>
+<body>
+  <a class="skip-link" href="#contenido">Saltar al contenido</a>
+
+  <header class="site-header" data-header>
+    <div class="container header-inner">
+      <a class="brand" href="#inicio" aria-label="Traffic Analytics — inicio">
+        <img src="assets/logo-mark.svg" width="38" height="38" alt="">
+        <span class="brand-name">Traffic Analytics</span>
+      </a>
+      <a class="header-cta" href="#contacto">Contacto</a>
+    </div>
+  </header>
+
+  <main id="contenido">
+    <section class="hero" id="inicio" aria-label="Presentación de Traffic Analytics">
+      <div class="hero-stage">
+        <div class="hero-scene is-active" data-scene="actual">
+          <img class="hero-fallback" data-scene-fallback src="assets/img/hero-3d-poster.webp" alt="Ilustración 3D de una avenida costera con vehículos, una puerta virtual y un panel de métricas de tráfico.">
+          <canvas class="hero-canvas" data-scene-canvas role="img" aria-label="Animación 3D ilustrativa de una avenida costera con vehículos clasificados, una puerta virtual y métricas de tráfico simuladas"></canvas>
+          <div class="scene-chips" data-scene-chips aria-hidden="true"></div>
+        </div>
+
+        <div class="hero-scene" data-scene="concept" aria-hidden="true">
+          <img class="hero-fallback" src="assets/img/hero-concept-poster.webp" alt="Escena conceptual ilustrativa de un cruce urbano con semáforos, peatones y vehículos con alertas simuladas de velocidad, luz roja, casco y placas.">
+          <canvas class="hero-canvas" data-scene-canvas role="img" aria-label="Escena conceptual ilustrativa, no implementada, de un cruce urbano con semáforos, peatones y vehículos con alertas simuladas"></canvas>
+          <div class="scene-chips" data-scene-chips aria-hidden="true"></div>
+        </div>
+
+        <div class="hero-shade" aria-hidden="true"></div>
+
+        <div class="concept-badge" data-concept-badge hidden>
+          <span class="concept-dot" aria-hidden="true"></span>
+          <span class="concept-long">Conceptual · no implementado</span>
+          <span class="concept-short">Conceptual</span>
+        </div>
+
+        <div class="stage-mode" data-scene-mode role="group" aria-label="Elegir escena de la animación">
+          <span class="stage-mode-label" aria-hidden="true">Escena</span>
+          <button type="button" class="stage-mode-btn" data-mode="actual" aria-pressed="true" aria-label="Escena actual: funcionalidad implementada y simulada" title="Escena actual: funcionalidad implementada y simulada">Actual</button>
+          <button type="button" class="stage-mode-btn" data-mode="concept" aria-pressed="false" aria-label="Escena conceptual: visión futura no implementada, datos simulados" title="Escena conceptual: visión futura no implementada (datos simulados)">Conceptual</button>
+        </div>
+      </div>
+
+      <div class="container hero-inner">
+        <div class="hero-copy reveal">
+          <p class="eyebrow">Prototipo funcional venezolano · Visión artificial en CPU</p>
+          <h1>El tráfico, convertido en <span class="text-accent">datos útiles</span></h1>
+          <p class="lead">Conteo, clasificación, velocidad y flujo vehicular sobre video con visión artificial. 100% en CPU, sin nube ni GPU.</p>
+          <ul class="hero-tags" aria-label="Funcionalidad actual">
+            <li>Detección y seguimiento</li>
+            <li>Carro · Moto · Bus · Camión</li>
+            <li>Puertas virtuales</li>
+            <li>Conteo · Velocidad · Flujo</li>
+          </ul>
+          <div class="hero-actions">
+            <a class="btn btn-primary" data-contact="whatsapp" href="https://wa.me/584248479588" target="_blank" rel="noopener" aria-label="Escríbenos por WhatsApp al +58 424-847-9588">
+              <svg class="btn-icon" width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12.04 2C6.58 2 2.13 6.45 2.13 11.91c0 1.75.46 3.45 1.32 4.95L2 22l5.25-1.38a9.9 9.9 0 0 0 4.79 1.22h.01c5.46 0 9.91-4.45 9.91-9.91S17.5 2 12.04 2Zm0 18.15h-.01a8.2 8.2 0 0 1-4.18-1.15l-.3-.18-3.12.82.83-3.04-.2-.31a8.2 8.2 0 0 1-1.26-4.38c0-4.54 3.7-8.24 8.24-8.24 2.2 0 4.27.86 5.82 2.42a8.18 8.18 0 0 1 2.41 5.83c.01 4.54-3.69 8.23-8.23 8.23Zm4.52-6.16c-.25-.12-1.47-.72-1.69-.81-.23-.08-.39-.12-.56.13-.16.25-.64.81-.79.97-.14.17-.29.19-.54.06-.25-.12-1.05-.39-2-1.23-.74-.66-1.24-1.47-1.38-1.72-.15-.25-.02-.38.11-.51.11-.11.25-.29.37-.43.12-.15.16-.25.25-.41.08-.17.04-.31-.02-.43-.06-.12-.56-1.35-.77-1.85-.2-.48-.41-.42-.56-.43l-.48-.01c-.17 0-.43.06-.66.31-.23.25-.86.84-.86 2.05 0 1.2.88 2.37 1 2.53.12.17 1.73 2.64 4.2 3.7.59.25 1.05.4 1.4.51.59.19 1.12.16 1.55.1.47-.07 1.47-.6 1.68-1.18.21-.58.21-1.08.15-1.18-.06-.11-.23-.17-.48-.29Z"/></svg>
+              <span>Escríbenos por WhatsApp</span>
+            </a>
+            <a class="btn btn-ghost-light" data-contact="email" href="mailto:daencordova@gmail.com?subject=Inter%C3%A9s%20en%20Traffic%20Analytics">
+              <svg class="btn-icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2.5"/><path d="m3.8 7.3 8.2 6 8.2-6"/></svg>
+              <span>Enviar correo</span>
+            </a>
+          </div>
+        </div>
+
+        <aside class="hero-metrics metrics-actual reveal" data-scene-hud aria-label="Métricas simuladas de la escena actual">
+          <div class="metrics-head">
+            <span>Simulación ilustrativa</span>
+            <span class="live-dot" aria-hidden="true"></span>
+          </div>
+          <dl class="metrics-grid">
+            <div>
+              <dt>Vehículos</dt>
+              <dd data-hud="total">0</dd>
+            </div>
+            <div>
+              <dt>Vel. media</dt>
+              <dd data-hud="avg">– <small>km/h</small></dd>
+            </div>
+            <div>
+              <dt>Flujo</dt>
+              <dd data-hud="flow">0 <small>veh/h</small></dd>
+            </div>
+          </dl>
+          <ul class="metrics-mix" aria-label="Conteo por tipo">
+            <li><span class="mix-badge car" aria-hidden="true">C</span>Carros <strong data-hud="car">0</strong></li>
+            <li><span class="mix-badge moto" aria-hidden="true">M</span>Motos <strong data-hud="moto">0</strong></li>
+            <li><span class="mix-badge bus" aria-hidden="true">B</span>Buses <strong data-hud="bus">0</strong></li>
+            <li><span class="mix-badge truck" aria-hidden="true">T</span>Camiones <strong data-hud="truck">0</strong></li>
+          </ul>
+        </aside>
+
+        <aside class="hero-metrics metrics-concept reveal" data-metrics="concept" aria-label="Métricas y eventos simulados de la escena conceptual, no implementada">
+          <div class="metrics-head">
+            <span>Conceptual · no implementado</span>
+            <span class="live-dot" aria-hidden="true"></span>
+          </div>
+          <dl class="metrics-grid">
+            <div>
+              <dt>Vehículos</dt>
+              <dd data-concept-hud="total">0</dd>
+            </div>
+            <div>
+              <dt>Vel. media</dt>
+              <dd data-concept-hud="avg">– <small>km/h</small></dd>
+            </div>
+            <div>
+              <dt>Eventos</dt>
+              <dd data-concept-hud="events">0</dd>
+            </div>
+          </dl>
+          <ul class="concept-events" data-concept-events aria-live="polite" aria-label="Eventos simulados">
+            <li><span class="event-tag speed">Exceso</span><span class="event-text">84 km/h · Placa SIM-217</span></li>
+            <li><span class="event-tag red">Luz roja</span><span class="event-text">Placa SIM-301</span></li>
+            <li><span class="event-tag helmet">Sin casco</span><span class="event-text">Placa SIM-482</span></li>
+          </ul>
+          <p class="concept-note">Funciones no implementadas en el prototipo actual · datos y placas simulados.</p>
+        </aside>
+      </div>
+
+      <p class="sr-only" data-scene-announcer aria-live="polite" aria-atomic="true"></p>
+
+      <div class="hero-bottom">
+        <div class="container hero-bottom-inner">
+          <p class="scene-disclaimer disclaimer-actual">Animación 3D ilustrativa · no es una grabación real · funcionalidad simulada</p>
+          <p class="scene-disclaimer disclaimer-concept">Escena conceptual ilustrativa · funciones no implementadas en el prototipo actual · datos simulados</p>
+          <div class="scene-controls" data-scene-controls data-controls="actual" role="group" aria-label="Controles de la escena actual" hidden>
+            <button type="button" class="scene-btn" data-control="labels" aria-pressed="true">Etiquetas</button>
+            <button type="button" class="scene-btn" data-control="gate" aria-pressed="true">Puerta</button>
+            <button type="button" class="scene-btn" data-control="pause" aria-pressed="false">Pausar</button>
+          </div>
+          <div class="scene-controls" data-scene-controls data-controls="concept" role="group" aria-label="Controles de la escena conceptual" hidden>
+            <button type="button" class="scene-btn" data-control="labels" aria-pressed="true">Etiquetas</button>
+            <button type="button" class="scene-btn" data-control="pause" aria-pressed="false">Pausar</button>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer" id="contacto">
+    <div class="container footer-grid">
+      <div class="footer-brand">
+        <a class="brand brand-light" href="#inicio" aria-label="Traffic Analytics — inicio">
+          <img src="assets/logo-mark.svg" width="38" height="38" alt="">
+          <span class="brand-name">Traffic Analytics</span>
+        </a>
+        <p>Visión artificial para convertir el tráfico en datos útiles. Tecnología venezolana, local y sin dependencias de nube.</p>
+      </div>
+      <div class="footer-col">
+        <h2>Contacto</h2>
+        <a data-contact="email" href="mailto:daencordova@gmail.com?subject=Inter%C3%A9s%20en%20Traffic%20Analytics">
+          <span>Correo</span>
+          <strong data-contact-label="email">daencordova@gmail.com</strong>
+        </a>
+        <a data-contact="whatsapp" href="https://wa.me/584248479588" target="_blank" rel="noopener">
+          <span>WhatsApp</span>
+          <strong data-contact-label="whatsapp">+58 424-847-9588</strong>
+        </a>
+      </div>
+      <div class="footer-col">
+        <h2>Nota</h2>
+        <p>Prototipo funcional en desarrollo. La animación 3D es ilustrativa y no representa una grabación real. La escena conceptual muestra funciones no implementadas y datos simulados. No es un sistema de multas automáticas.</p>
+      </div>
+    </div>
+    <div class="container footer-bottom">
+      <span>© 2026 Traffic Analytics · Hecho en Venezuela</span>
+      <span>100% CPU · Sin nube</span>
+    </div>
+  </footer>
+</body>
+</html>
