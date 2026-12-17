@@ -23,13 +23,20 @@ const modeButtons = Array.from(document.querySelectorAll("[data-mode]"));
 
 const STATIC_HUD = {
   actual: {
-    total: "54",
-    flow: "3 240 <small>veh/h</small>",
-    avg: "63 <small>km/h</small>",
-    car: "38",
-    moto: "11",
-    bus: "2",
-    truck: "3",
+    "left-car": "89",
+    "left-moto": "0",
+    "left-bus": "2",
+    "left-truck": "6",
+    "left-total": "97",
+    "right-car": "93",
+    "right-moto": "0",
+    "right-bus": "1",
+    "right-truck": "2",
+    "right-total": "96",
+    flow: "9 060",
+    avg: "73",
+    p85: "106",
+    crossings: "193",
   },
   concept: {
     total: "18",
@@ -42,6 +49,7 @@ const requestedMode = new URLSearchParams(window.location.search).get("scene");
 const state = {
   mode: requestedMode === "concept" ? "concept" : "actual",
   labels: { actual: true, concept: true },
+  boxes: { actual: true, concept: true },
   gate: true,
   paused: { actual: false, concept: false },
 };
@@ -101,6 +109,8 @@ function syncControls(mode) {
       btn.textContent = state.paused[mode] ? "Reanudar" : "Pausar";
     } else if (key === "labels") {
       btn.setAttribute("aria-pressed", String(state.labels[mode]));
+    } else if (key === "boxes") {
+      btn.setAttribute("aria-pressed", String(state.boxes[mode]));
     } else if (key === "gate") {
       btn.setAttribute("aria-pressed", String(state.gate));
     }
@@ -140,6 +150,7 @@ function pushState(mode) {
   const controller = controllers[mode];
   if (!controller) return;
   controller.setLabels(state.labels[mode]);
+  controller.setBoxes?.(state.boxes[mode]);
   controller.setGate?.(state.gate);
   controller.setPaused(state.paused[mode]);
   controller.setActive(modeIsActive(mode));
@@ -161,6 +172,16 @@ function ensureController(mode) {
         chipsEl: chipsFor(mode),
         hero,
         onReady: () => wrap.classList.add("is-ready"),
+        onContextLost: () => {
+          if (controllers[mode] !== controller) return;
+          discard(mode);
+          markFallback(mode, new Error("Contexto WebGL perdido"));
+          if (announcer) {
+            announcer.textContent =
+              "La animación 3D no está disponible; se muestra la imagen estática.";
+          }
+          syncUi();
+        },
       });
       controllers[mode] = controller;
       wrap.classList.remove("no-webgl", "is-fallback");
@@ -263,6 +284,7 @@ document.querySelectorAll("[data-scene-controls]").forEach((group) => {
     const key = btn.dataset.control;
     if (key === "pause") state.paused[mode] = !state.paused[mode];
     else if (key === "labels") state.labels[mode] = !state.labels[mode];
+    else if (key === "boxes") state.boxes[mode] = !state.boxes[mode];
     else if (key === "gate") state.gate = !state.gate;
     pushState(mode);
     syncUi();

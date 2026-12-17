@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://daencordova.github.io/traffic-analytics-web/sitemap.xml

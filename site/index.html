@@ -16,13 +16,17 @@
   <meta property="og:image" content="https://daencordova.github.io/traffic-analytics-web/assets/img/og-image.jpg">
   <meta property="og:image:width" content="1200">
   <meta property="og:image:height" content="630">
+  <meta property="og:image:type" content="image/jpeg">
   <meta property="og:image:alt" content="Traffic Analytics: el tráfico convertido en datos útiles. Ilustración 3D de una avenida costera al atardecer con vehículos y puertas virtuales.">
   <meta name="twitter:card" content="summary_large_image">
   <meta name="twitter:title" content="Traffic Analytics — El tráfico, convertido en datos útiles">
   <meta name="twitter:description" content="Detección y seguimiento de vehículos, clasificación por tipo, puertas virtuales, conteo, velocidad y flujo con visión artificial en CPU.">
   <meta name="twitter:image" content="https://daencordova.github.io/traffic-analytics-web/assets/img/og-image.jpg">
+  <meta name="twitter:image:alt" content="Traffic Analytics: el tráfico convertido en datos útiles. Avenida costera 3D al atardecer con vehículos, cajas de seguimiento y HUD de conteo.">
   <link rel="icon" type="image/svg+xml" href="assets/favicon.svg">
   <link rel="icon" href="favicon.ico" sizes="any">
+  <link rel="apple-touch-icon" href="apple-touch-icon.png">
+  <link rel="manifest" href="site.webmanifest">
   <link rel="preload" href="assets/fonts/inter-var.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="preload" as="image" href="assets/img/hero-3d-poster.webp">
   <link rel="stylesheet" href="styles.css">
@@ -30,6 +34,64 @@
   <script src="config.js" defer></script>
   <script src="script.js" defer></script>
   <script type="module" src="scene.js"></script>
+  <script type="application/ld+json">
+    {
+      "@context": "https://schema.org",
+      "@graph": [
+        {
+          "@type": "Organization",
+          "@id": "https://daencordova.github.io/traffic-analytics-web/#organization",
+          "name": "Traffic Analytics",
+          "url": "https://daencordova.github.io/traffic-analytics-web/",
+          "logo": "https://daencordova.github.io/traffic-analytics-web/assets/logo-mark.svg",
+          "email": "daencordova@gmail.com",
+          "address": {
+            "@type": "PostalAddress",
+            "addressCountry": "VE"
+          },
+          "contactPoint": [
+            {
+              "@type": "ContactPoint",
+              "contactType": "customer support",
+              "telephone": "+58 424-847-9588",
+              "email": "daencordova@gmail.com",
+              "availableLanguage": ["es"]
+            }
+          ]
+        },
+        {
+          "@type": "WebSite",
+          "@id": "https://daencordova.github.io/traffic-analytics-web/#website",
+          "url": "https://daencordova.github.io/traffic-analytics-web/",
+          "name": "Traffic Analytics",
+          "inLanguage": "es-VE",
+          "publisher": {
+            "@id": "https://daencordova.github.io/traffic-analytics-web/#organization"
+          }
+        },
+        {
+          "@type": "SoftwareApplication",
+          "@id": "https://daencordova.github.io/traffic-analytics-web/#software",
+          "name": "Traffic Analytics",
+          "applicationCategory": "BusinessApplication",
+          "operatingSystem": "Linux",
+          "description": "Prototipo funcional de visión artificial en CPU para convertir video pregrabado de tráfico en conteo, clasificación, velocidad, flujo y métricas exportables.",
+          "url": "https://daencordova.github.io/traffic-analytics-web/",
+          "inLanguage": "es-VE",
+          "author": {
+            "@id": "https://daencordova.github.io/traffic-analytics-web/#organization"
+          },
+          "featureList": [
+            "Detección y seguimiento de vehículos en CPU",
+            "Clasificación carro, moto, bus y camión",
+            "Puertas virtuales con conteo por carril",
+            "Velocidad, flujo y métricas por ventana",
+            "Exportación CSV y JSON, video anotado y reportes de QA"
+          ]
+        }
+      ]
+    }
+  </script>
 </head>
 <body>
   <a class="skip-link" href="#contenido">Saltar al contenido</a>
@@ -49,13 +111,15 @@
       <div class="hero-stage">
         <div class="hero-scene is-active" data-scene="actual">
           <img class="hero-fallback" data-scene-fallback src="assets/img/hero-3d-poster.webp" alt="Ilustración 3D de una avenida costera con vehículos, una puerta virtual y un panel de métricas de tráfico.">
-          <canvas class="hero-canvas" data-scene-canvas role="img" aria-label="Animación 3D ilustrativa de una avenida costera con vehículos clasificados, una puerta virtual y métricas de tráfico simuladas"></canvas>
+          <canvas class="hero-canvas" data-scene-canvas role="img" aria-label="Animación 3D ilustrativa de una avenida costera con vehículos clasificados, cajas de seguimiento, una puerta virtual y un HUD de tráfico simulado"></canvas>
+          <canvas class="scene-tracking" data-scene-tracking aria-hidden="true"></canvas>
           <div class="scene-chips" data-scene-chips aria-hidden="true"></div>
         </div>
 
         <div class="hero-scene" data-scene="concept" aria-hidden="true">
-          <img class="hero-fallback" src="assets/img/hero-concept-poster.webp" alt="Escena conceptual ilustrativa de un cruce urbano con semáforos, peatones y vehículos con alertas simuladas de velocidad, luz roja, casco y placas.">
+          <img class="hero-fallback" src="assets/img/hero-concept-poster.webp" alt="Escena conceptual ilustrativa de un cruce urbano con semáforos, peatones y vehículos con alertas simuladas de velocidad, luz roja, casco y placas." loading="lazy">
           <canvas class="hero-canvas" data-scene-canvas role="img" aria-label="Escena conceptual ilustrativa, no implementada, de un cruce urbano con semáforos, peatones y vehículos con alertas simuladas"></canvas>
+          <canvas class="scene-tracking" data-scene-tracking aria-hidden="true"></canvas>
           <div class="scene-chips" data-scene-chips aria-hidden="true"></div>
         </div>
 
@@ -97,37 +161,57 @@
           </div>
         </div>
 
-        <aside class="hero-metrics metrics-actual reveal" data-scene-hud aria-label="Métricas simuladas de la escena actual">
-          <div class="metrics-head">
-            <span>Simulación ilustrativa</span>
-            <span class="live-dot" aria-hidden="true"></span>
+        <aside class="hero-metrics hud-core metrics-actual reveal" data-scene-hud aria-label="HUD simulado de la escena actual: conteo por puerta y clase, flujo, velocidad media, P85 y cruces">
+          <div class="hud-table" role="table" aria-label="Conteo simulado por puerta y clase">
+            <div class="hud-row hud-head" role="row">
+              <span class="hud-gate" role="columnheader"></span>
+              <span role="columnheader">CAR</span>
+              <span role="columnheader">MOTO</span>
+              <span role="columnheader">BUS</span>
+              <span role="columnheader">TRUCK</span>
+              <span class="hud-total" role="columnheader">TOTAL</span>
+            </div>
+            <div class="hud-row" role="row">
+              <span class="hud-gate" role="rowheader">LEFT</span>
+              <span data-hud="left-car">0</span>
+              <span data-hud="left-moto">0</span>
+              <span data-hud="left-bus">0</span>
+              <span data-hud="left-truck">0</span>
+              <span class="hud-total" data-hud="left-total">0</span>
+            </div>
+            <div class="hud-row" role="row">
+              <span class="hud-gate" role="rowheader">RIGHT</span>
+              <span data-hud="right-car">0</span>
+              <span data-hud="right-moto">0</span>
+              <span data-hud="right-bus">0</span>
+              <span data-hud="right-truck">0</span>
+              <span class="hud-total" data-hud="right-total">0</span>
+            </div>
           </div>
-          <dl class="metrics-grid">
-            <div>
-              <dt>Vehículos</dt>
-              <dd data-hud="total">0</dd>
+          <div class="hud-divider" aria-hidden="true"></div>
+          <div class="hud-kpis">
+            <div class="hud-kpi">
+              <span class="hud-kpi-label">FLOW</span>
+              <span class="hud-kpi-value"><strong data-hud="flow">0</strong><small>veh/h</small></span>
             </div>
-            <div>
-              <dt>Vel. media</dt>
-              <dd data-hud="avg">– <small>km/h</small></dd>
+            <div class="hud-kpi">
+              <span class="hud-kpi-label">AVG SPEED</span>
+              <span class="hud-kpi-value"><strong data-hud="avg">–</strong><small>km/h</small></span>
             </div>
-            <div>
-              <dt>Flujo</dt>
-              <dd data-hud="flow">0 <small>veh/h</small></dd>
+            <div class="hud-kpi">
+              <span class="hud-kpi-label">P85 SPEED</span>
+              <span class="hud-kpi-value"><strong data-hud="p85">–</strong><small>km/h</small></span>
             </div>
-          </dl>
-          <ul class="metrics-mix" aria-label="Conteo por tipo">
-            <li><span class="mix-badge car" aria-hidden="true">C</span>Carros <strong data-hud="car">0</strong></li>
-            <li><span class="mix-badge moto" aria-hidden="true">M</span>Motos <strong data-hud="moto">0</strong></li>
-            <li><span class="mix-badge bus" aria-hidden="true">B</span>Buses <strong data-hud="bus">0</strong></li>
-            <li><span class="mix-badge truck" aria-hidden="true">T</span>Camiones <strong data-hud="truck">0</strong></li>
-          </ul>
+            <div class="hud-kpi">
+              <span class="hud-kpi-label">CROSSINGS</span>
+              <span class="hud-kpi-value"><strong data-hud="crossings">0</strong></span>
+            </div>
+          </div>
         </aside>
 
-        <aside class="hero-metrics metrics-concept reveal" data-metrics="concept" aria-label="Métricas y eventos simulados de la escena conceptual, no implementada">
+        <aside class="hero-metrics hud-core metrics-concept reveal" data-metrics="concept" aria-label="Métricas y eventos simulados de la escena conceptual, no implementada">
           <div class="metrics-head">
             <span>Conceptual · no implementado</span>
-            <span class="live-dot" aria-hidden="true"></span>
           </div>
           <dl class="metrics-grid">
             <div>
@@ -143,12 +227,13 @@
               <dd data-concept-hud="events">0</dd>
             </div>
           </dl>
-          <ul class="concept-events" data-concept-events aria-live="polite" aria-label="Eventos simulados">
+          <ul class="concept-events" data-concept-events aria-label="Eventos simulados">
             <li><span class="event-tag speed">Exceso</span><span class="event-text">84 km/h · Placa SIM-217</span></li>
             <li><span class="event-tag red">Luz roja</span><span class="event-text">Placa SIM-301</span></li>
             <li><span class="event-tag helmet">Sin casco</span><span class="event-text">Placa SIM-482</span></li>
           </ul>
           <p class="concept-note">Funciones no implementadas en el prototipo actual · datos y placas simulados.</p>
+          <p class="sr-only" data-concept-announcer aria-live="polite" aria-atomic="true"></p>
         </aside>
       </div>
 
@@ -156,15 +241,17 @@
 
       <div class="hero-bottom">
         <div class="container hero-bottom-inner">
-          <p class="scene-disclaimer disclaimer-actual">Animación 3D ilustrativa · no es una grabación real · funcionalidad simulada</p>
+          <p class="scene-disclaimer disclaimer-actual">Animación 3D ilustrativa · no es una grabación real · HUD, cajas y datos simulados</p>
           <p class="scene-disclaimer disclaimer-concept">Escena conceptual ilustrativa · funciones no implementadas en el prototipo actual · datos simulados</p>
           <div class="scene-controls" data-scene-controls data-controls="actual" role="group" aria-label="Controles de la escena actual" hidden>
             <button type="button" class="scene-btn" data-control="labels" aria-pressed="true">Etiquetas</button>
+            <button type="button" class="scene-btn" data-control="boxes" aria-pressed="true">Cajas</button>
             <button type="button" class="scene-btn" data-control="gate" aria-pressed="true">Puerta</button>
             <button type="button" class="scene-btn" data-control="pause" aria-pressed="false">Pausar</button>
           </div>
           <div class="scene-controls" data-scene-controls data-controls="concept" role="group" aria-label="Controles de la escena conceptual" hidden>
             <button type="button" class="scene-btn" data-control="labels" aria-pressed="true">Etiquetas</button>
+            <button type="button" class="scene-btn" data-control="boxes" aria-pressed="true">Cajas</button>
             <button type="button" class="scene-btn" data-control="pause" aria-pressed="false">Pausar</button>
           </div>
         </div>

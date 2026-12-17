@@ -15,17 +15,25 @@ venezolano de visión artificial en CPU para convertir video de tráfico en dato
   `main`.
 - `README.md` y `.gitignore`: documentación y limpieza del repositorio.
 
-La landing incluye dos escenas 3D ilustrativas:
+La landing incluye dos escenas 3D ilustrativas, 100 % procedurales (sin
+texturas, HDRIs ni modelos externos):
 
-- **Actual**: avenida costera con vehículos clasificados, puerta virtual y
-  métricas simuladas de conteo, velocidad media y flujo.
-- **Conceptual**: cruce urbano con semáforos, peatones y eventos simulados de
-  exceso de velocidad, luz roja y motociclista sin casco. Está etiquetada como
-  `Conceptual · no implementado`.
+- **Actual**: avenida costera con vehículos refinados, iluminación PBR con
+  environment map procedural, puerta virtual estilo `ops-demo` (línea de
+  pintura, nodos, ticks de carril, flash y pulso al cruzar), cajas de
+  seguimiento (corner ticks, ancla y estela coloreadas por velocidad), chips de
+  clase/velocidad/estado y un HUD fiel al renderer del core (`CAR MOTO BUS TRUCK
+  TOTAL`, filas `LEFT`/`RIGHT`, footer `FLOW`, `AVG SPEED`, `P85 SPEED`,
+  `CROSSINGS`).
+- **Conceptual**: cruce urbano nocturno con semáforos, sombras, calzada
+  húmeda, peatones y eventos simulados de exceso de velocidad, luz roja y
+  motociclista sin casco. Está etiquetada como `Conceptual · no implementado`.
 
 Las animaciones son ilustrativas y los datos son simulados. El sitio muestra
 imágenes estáticas de respaldo cuando no hay WebGL o el usuario prefiere
-movimiento reducido.
+movimiento reducido. Los colores de clase, estados y velocidad, la tipografía y
+el layout del HUD siguen las constantes de `traffic_analytics/viz/style.py` y
+`theme.py` del repositorio core.
 
 ## Vista previa local
 

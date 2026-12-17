@@ -3,13 +3,18 @@
    Loaded on demand by scene.js (dynamic import) so the initial page stays light. */
 
 import * as THREE from "./assets/vendor/three/three.module.min.js";
-import { PALETTE, createVehicle, makeGlowSprite, unitBox } from "./scene-vehicles.js";
+import { PALETTE, createVehicle, createPalm, makeGlowSprite, unitBox } from "./scene-vehicles.js";
+import { createEnvMap, normalMapFromCanvas } from "./scene-env.js";
+import { createTrackingOverlay } from "./scene-overlay.js";
+import { createSceneRuntime } from "./scene-runtime.js";
+import { compactHudCount, percentile } from "./scene-theme.js";
 
-export function createActualScene({ canvas, chipsEl, hero, onReady }) {
+export function createActualScene({ canvas, chipsEl, hero, onReady, onContextLost }) {
   const params = new URLSearchParams(window.location.search);
   const captureMode = params.has("capture");
   const mobileQuery = window.matchMedia("(max-width: 760px)");
   let isMobile = mobileQuery.matches;
+  const sceneEl = canvas.parentElement;
 
   /* ---------- Seeded random for repeatable textures ---------- */
   let seed = 20261216;
@@ -28,7 +33,7 @@ export function createActualScene({ canvas, chipsEl, hero, onReady }) {
   });
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
-  renderer.toneMappingExposure = 1.3;
+  renderer.toneMappingExposure = 1.06;
 
   const useShadows = !isMobile;
   if (useShadows) {
@@ -141,41 +146,68 @@ export function createActualScene({ canvas, chipsEl, hero, onReady }) {
   const skyTex = makeSkyTexture();
   const scene = new THREE.Scene();
   scene.background = skyTex;
-  scene.fog = new THREE.FogExp2(0x3a3e4e, 0.0084);
+  scene.fog = new THREE.FogExp2(0x6a5a66, 0.0068);
+  const envMap = createEnvMap(renderer, "actual");
+  scene.environment = envMap;
+  scene.environmentIntensity = 0.9;
 
-  const asphaltTex = canvasTexture(
+  const drawAsphalt = (ctx, w, h) => {
+    ctx.fillStyle = "#252d35";
+    ctx.fillRect(0, 0, w, h);
+    for (let i = 0; i < 2600; i++) {
+      const x = rnd() * w;
+      const y = rnd() * h;
+      const s = 0.6 + rnd() * 1.8;
+      const bright = rnd() > 0.52;
+      ctx.fillStyle = bright
+        ? `rgba(255,255,255,${0.02 + rnd() * 0.07})`
+        : `rgba(0,0,0,${0.04 + rnd() * 0.13})`;
+      ctx.fillRect(x, y, s, s);
+    }
+    // Subtle tire-polish bands
+    ctx.fillStyle = "rgba(180,195,205,0.045)";
+    ctx.fillRect(w * 0.18, 0, w * 0.14, h);
+    ctx.fillRect(w * 0.68, 0, w * 0.14, h);
+    ctx.fillStyle = "rgba(0,0,0,0.08)";
+    ctx.fillRect(w * 0.32, 0, w * 0.1, h);
+    ctx.fillRect(w * 0.82, 0, w * 0.1, h);
+    ctx.strokeStyle = "rgba(8,12,16,0.36)";
+    ctx.lineWidth = 1;
+    for (let i = 0; i < 6; i++) {
+      ctx.beginPath();
+      let x = rnd() * w;
+      let y = rnd() * h;
+      ctx.moveTo(x, y);
+      for (let k = 0; k < 4; k++) {
+        x += (rnd() - 0.5) * 42;
+        y += 22 + rnd() * 42;
+        ctx.lineTo(x, y);
+      }
+      ctx.stroke();
+    }
+  };
+  const asphaltTex = canvasTexture(512, 512, drawAsphalt, [2, 16]);
+  const asphaltNormal = normalMapFromCanvas(renderer, drawAsphalt, 256, 1.8, [2, 16]);
+  const asphaltRough = canvasTexture(
     256,
     256,
     (ctx, w, h) => {
-      ctx.fillStyle = "#252d35";
+      ctx.fillStyle = "#b4b4b4";
       ctx.fillRect(0, 0, w, h);
-      for (let i = 0; i < 1800; i++) {
-        const x = rnd() * w;
-        const y = rnd() * h;
-        const s = 0.6 + rnd() * 1.5;
-        const bright = rnd() > 0.52;
-        ctx.fillStyle = bright
-          ? `rgba(255,255,255,${0.02 + rnd() * 0.07})`
-          : `rgba(0,0,0,${0.04 + rnd() * 0.12})`;
-        ctx.fillRect(x, y, s, s);
-      }
-      ctx.strokeStyle = "rgba(8,12,16,0.32)";
-      ctx.lineWidth = 1;
-      for (let i = 0; i < 5; i++) {
+      // smoother tire tracks and damp patches catch the sunset reflection
+      ctx.fillStyle = "rgba(92,92,92,0.75)";
+      ctx.fillRect(w * 0.17, 0, w * 0.16, h);
+      ctx.fillRect(w * 0.67, 0, w * 0.16, h);
+      for (let i = 0; i < 14; i++) {
+        ctx.fillStyle = `rgba(70,70,70,${0.12 + rnd() * 0.22})`;
         ctx.beginPath();
-        let x = rnd() * w;
-        let y = rnd() * h;
-        ctx.moveTo(x, y);
-        for (let k = 0; k < 4; k++) {
-          x += (rnd() - 0.5) * 42;
-          y += 22 + rnd() * 42;
-          ctx.lineTo(x, y);
-        }
-        ctx.stroke();
+        ctx.ellipse(rnd() * w, rnd() * h, 8 + rnd() * 26, 5 + rnd() * 16, rnd() * 3, 0, Math.PI * 2);
+        ctx.fill();
       }
     },
     [2, 16],
   );
+  asphaltRough.colorSpace = THREE.NoColorSpace;
 
   const sidewalkTex = canvasTexture(
     128,
@@ -251,23 +283,27 @@ export function createActualScene({ canvas, chipsEl, hero, onReady }) {
   );
 
   /* ---------- Camera ---------- */
-  const CAM_POS = new THREE.Vector3(10.8, 6.7, 20.5);
-  const CAM_TARGET = new THREE.Vector3(-4.2, 3.1, -16.0);
-  const CAM_COMPACT_POS = new THREE.Vector3(10.4, 7.5, 23.5);
-  const CAM_COMPACT_TARGET = new THREE.Vector3(-3.0, 3.0, -14.0);
-  const camera = new THREE.PerspectiveCamera(41, 16 / 9, 0.1, 240);
+  const CAM_POS = new THREE.Vector3(10.4, 5.8, 23.5);
+  const CAM_TARGET = new THREE.Vector3(-3.6, 2.5, -14.0);
+  const CAM_COMPACT_POS = new THREE.Vector3(10.8, 6.5, 25.5);
+  const CAM_COMPACT_TARGET = new THREE.Vector3(-2.8, 2.4, -12.0);
+  const camera = new THREE.PerspectiveCamera(38, 16 / 9, 0.1, 260);
+  const trackingCanvas = sceneEl.querySelector("[data-scene-tracking]");
+  const overlay = trackingCanvas
+    ? createTrackingOverlay({ canvas: trackingCanvas, sceneEl, camera })
+    : null;
 
   /* ---------- Lights ---------- */
-  const hemi = new THREE.HemisphereLight(0xffd7b2, 0x243c48, 1.85);
+  const hemi = new THREE.HemisphereLight(0xffd2ac, 0x223844, 0.95);
   scene.add(hemi);
-  const sun = new THREE.DirectionalLight(0xffb176, 3.2);
-  sun.position.set(-26, 22, 6);
+  const sun = new THREE.DirectionalLight(0xffb070, 3.35);
+  sun.position.set(-24, 13, 8);
   sun.target.position.set(0, 0, -12);
   scene.add(sun);
   scene.add(sun.target);
   if (useShadows) {
     sun.castShadow = true;
-    sun.shadow.mapSize.set(1024, 1024);
+    sun.shadow.mapSize.set(2048, 2048);
     const sc = sun.shadow.camera;
     sc.left = -27;
     sc.right = 27;
@@ -275,10 +311,10 @@ export function createActualScene({ canvas, chipsEl, hero, onReady }) {
     sc.bottom = -26;
     sc.near = 1;
     sc.far = 95;
-    sun.shadow.bias = -0.0006;
-    sun.shadow.normalBias = 0.03;
+    sun.shadow.bias = -0.0005;
+    sun.shadow.normalBias = 0.025;
   }
-  const fill = new THREE.DirectionalLight(0x86bfff, 0.7);
+  const fill = new THREE.DirectionalLight(0x82b4ff, 0.45);
   fill.position.set(16, 12, 22);
   scene.add(fill);
 
@@ -316,8 +352,8 @@ export function createActualScene({ canvas, chipsEl, hero, onReady }) {
     return mesh;
   }
 
-  const Z_NEAR = 26;
-  const Z_FAR = -62;
+  const Z_NEAR = 42;
+  const Z_FAR = -120;
   const ROAD_SPAN = Z_NEAR - Z_FAR;
   const ROAD_LEN = ROAD_SPAN + 26;
   const ROAD_Z = (Z_NEAR + Z_FAR) / 2;
@@ -329,19 +365,48 @@ export function createActualScene({ canvas, chipsEl, hero, onReady }) {
 
   // Sea on the left side, with animated streak + glitter layers
   const SEA_X = -17.2;
-  const seaMat = new THREE.MeshBasicMaterial({ map: waterTex, color: 0xffffff });
-  const sea = plane(scene, 132, 220, seaMat, SEA_X - 66, -0.07, -48);
+  const waterNormal = normalMapFromCanvas(
+    renderer,
+    (ctx, w, h) => {
+      ctx.fillStyle = "#808080";
+      ctx.fillRect(0, 0, w, h);
+      for (let i = 0; i < 260; i++) {
+        const x = rnd() * w;
+        const y = rnd() * h;
+        const len = 14 + rnd() * 70;
+        const g = ctx.createLinearGradient(x, y - 3, x, y + 3);
+        g.addColorStop(0, "rgba(255,255,255,0.0)");
+        g.addColorStop(0.5, `rgba(255,255,255,${0.18 + rnd() * 0.4})`);
+        g.addColorStop(1, "rgba(0,0,0,0.35)");
+        ctx.fillStyle = g;
+        ctx.fillRect(x - len / 2, y - 2, len, 4);
+      }
+    },
+    256,
+    1.4,
+    [5, 16],
+  );
+  const seaMat = new THREE.MeshStandardMaterial({
+    map: waterTex,
+    normalMap: waterNormal,
+    normalScale: new THREE.Vector2(0.65, 0.65),
+    color: 0xb9d4e2,
+    roughness: 0.16,
+    metalness: 0.32,
+    envMapIntensity: 1.35,
+  });
+  const sea = plane(scene, 132, 260, seaMat, SEA_X - 66, -0.07, -58);
   const glitterMat = new THREE.MeshBasicMaterial({
     map: glitterTex,
     color: 0xffd9a8,
     transparent: true,
-    opacity: 0.75,
+    opacity: 0.55,
     blending: THREE.AdditiveBlending,
     depthWrite: false,
     toneMapped: false,
     fog: false,
   });
-  const seaGlitter = plane(scene, 124, 208, glitterMat, SEA_X - 62, -0.045, -48);
+  const seaGlitter = plane(scene, 124, 248, glitterMat, SEA_X - 62, -0.045, -58);
   seaGlitter.renderOrder = 1;
 
   // Sun reflection corridor: a warm additive strip over the water on the left
@@ -389,33 +454,47 @@ export function createActualScene({ canvas, chipsEl, hero, onReady }) {
   foam.renderOrder = 3;
 
   // Beach: dry sand + darker wet strip
-  const beach = plane(scene, 8.0, 150, mat(0x927b5d, 0.96, 0.0), SEA_X + 4.0, -0.03, -32);
+  const beach = plane(scene, 8.0, 190, mat(0x9c8463, 0.94, 0.0), SEA_X + 4.0, -0.03, -42);
   beach.receiveShadow = true;
-  const wetSand = plane(scene, 1.7, 150, mat(0x6b6252, 0.9, 0.0), SEA_X + 0.9, -0.025, -32);
+  const wetSand = plane(scene, 1.9, 190, mat(0x6b6252, 0.34, 0.08), SEA_X + 0.9, -0.025, -42);
+  wetSand.material.envMapIntensity = 1.1;
   wetSand.receiveShadow = true;
 
-  // Distant mountains (hazy, mostly silhouettes in the fog)
-  const mountainMat = mat(0x27465a, 1.0, 0.0);
-  const mountainData = [
-    [-58, -104, 30, 14],
-    [-36, -110, 36, 15],
-    [-13, -116, 46, 16],
-    [14, -112, 34, 14],
-    [42, -106, 32, 13],
-  ];
-  for (const [x, z, r, h] of mountainData) {
-    const peak = new THREE.Mesh(new THREE.ConeGeometry(r, h, 5, 1, true), mountainMat);
-    peak.position.set(x, h / 2 - 0.8, z);
-    peak.rotation.y = rnd() * Math.PI;
-    scene.add(peak);
+  // Distant coastal ridges: two hazy layered silhouettes instead of cones.
+  function addRidge(z, color, peaks, baseY = 0) {
+    const shape = new THREE.Shape();
+    shape.moveTo(-170, -4);
+    shape.lineTo(-170, baseY + 1.5);
+    for (const [x, y] of peaks) shape.lineTo(x, baseY + y);
+    shape.lineTo(170, baseY + 1.5);
+    shape.lineTo(170, -4);
+    shape.closePath();
+    const mesh = new THREE.Mesh(
+      new THREE.ShapeGeometry(shape),
+      new THREE.MeshBasicMaterial({ color, fog: true }),
+    );
+    mesh.position.set(0, 0, z);
+    scene.add(mesh);
   }
+  addRidge(-150, 0x46536b, [
+    [-140, 9], [-118, 13], [-98, 8], [-76, 17], [-54, 10], [-30, 20], [-6, 12],
+    [18, 18], [42, 10], [66, 15], [92, 8], [118, 12], [142, 6],
+  ]);
+  addRidge(-126, 0x2a3d52, [
+    [-150, 5], [-120, 9], [-96, 4], [-70, 12], [-44, 6], [-20, 14], [4, 7],
+    [30, 12], [56, 5], [84, 9], [112, 4], [140, 7],
+  ]);
 
   /* ---------- Road, shoulders, curbs, markings ---------- */
   const roadMat = new THREE.MeshStandardMaterial({
     map: asphaltTex,
+    normalMap: asphaltNormal,
+    normalScale: new THREE.Vector2(0.42, 0.42),
+    roughnessMap: asphaltRough,
     color: 0xffffff,
-    roughness: 0.84,
-    metalness: 0.1,
+    roughness: 0.68,
+    metalness: 0.08,
+    envMapIntensity: 0.95,
   });
   const road = plane(scene, 17.4, ROAD_LEN, roadMat, 0, 0, ROAD_Z);
   road.receiveShadow = true;
@@ -424,8 +503,9 @@ export function createActualScene({ canvas, chipsEl, hero, onReady }) {
   const promenadeMat = new THREE.MeshStandardMaterial({
     map: sidewalkTex,
     color: 0xb9c0bf,
-    roughness: 0.9,
+    roughness: 0.8,
     metalness: 0.04,
+    envMapIntensity: 0.55,
   });
   const rightSidewalk = box(scene, 2.7, 0.16, ROAD_LEN, promenadeMat, 11.15, 0.06, ROAD_Z);
   rightSidewalk.receiveShadow = true;
@@ -496,35 +576,56 @@ export function createActualScene({ canvas, chipsEl, hero, onReady }) {
     mat(0x2f3c45, 0.9, 0.05),
   ];
   const roofMat = mat(0x20292f, 0.92, 0.05);
-  const winWarm = new THREE.MeshBasicMaterial({ color: 0xffc978, toneMapped: false });
-  const winWarmSoft = new THREE.MeshBasicMaterial({ color: 0xe0a25c, toneMapped: false });
-  const winDark = new THREE.MeshBasicMaterial({ color: 0x16222c, toneMapped: false });
+  const shopMats = [
+    new THREE.MeshBasicMaterial({ color: 0xffb46e, toneMapped: false }),
+    new THREE.MeshBasicMaterial({ color: 0x79d3e2, toneMapped: false }),
+    new THREE.MeshBasicMaterial({ color: 0x67dabd, toneMapped: false }),
+  ];
+  const awningMats = [mat(0x7a2e2a, 0.8, 0.05), mat(0x244d62, 0.8, 0.05), mat(0x4a3d63, 0.8, 0.05)];
+  const windowItems = [];
+  const sillItems = [];
+  const balconyItems = [];
 
   function addBuilding(x, z, w, d, h, variant, cols) {
     const body = box(scene, w, h, d, buildingBodyMats[variant % 3], x, h / 2 - 0.03, z);
     body.castShadow = useShadows;
+    body.receiveShadow = useShadows;
     const roof = box(scene, w + 0.35, 0.22, d + 0.35, roofMat, x, h + 0.06, z);
     roof.castShadow = useShadows;
-    // Small rooftop tank / box
+    // Rooftop tank, stair box and parapet
     box(scene, 1.3, 0.9, 1.1, roofMat, x + w * 0.18, h + 0.6, z - d * 0.15);
+    box(scene, 0.8, 0.5, 0.8, roofMat, x - w * 0.2, h + 0.42, z + d * 0.2);
+    box(scene, w + 0.3, 0.18, 0.16, roofMat, x, h + 0.28, z - d / 2 - 0.08);
     // Windows on the facade facing the avenue (-X side)
     const faceX = x - w / 2 - 0.02;
-    const rows = Math.max(1, Math.floor((h - 1.4) / 1.75));
+    const rows = Math.max(1, Math.floor((h - 2.1) / 1.75));
     const spacing = 1.25;
     for (let r = 0; r < rows; r++) {
       for (let c = 0; c < cols; c++) {
         const wz = z - ((cols - 1) * spacing) / 2 + c * spacing;
-        const wy = 1.55 + r * 1.75;
+        const wy = 2.05 + r * 1.75;
+        if (wy > h - 0.7) continue;
         const tone = rnd();
-        const winMat = tone > 0.42 ? winWarm : tone > 0.22 ? winWarmSoft : winDark;
-        const win = new THREE.Mesh(new THREE.PlaneGeometry(0.62, 0.92), winMat);
-        win.position.set(faceX, wy, wz);
-        win.rotation.y = -Math.PI / 2;
-        scene.add(win);
-        // Window frame sill
-        box(scene, 0.06, 0.08, 0.8, roofMat, faceX + 0.01, wy - 0.5, wz);
+        const color = tone > 0.42 ? 0xffc978 : tone > 0.22 ? 0xe0a25c : 0x16222c;
+        windowItems.push({ x: faceX, y: wy, z: wz, color });
+        sillItems.push({ x: faceX + 0.01, y: wy - 0.52, z: wz });
+        if (r <= 1 && (c + r + variant) % 2 === 0) {
+          balconyItems.push({ x: faceX - 0.02, y: wy - 0.52, z: wz });
+        }
       }
     }
+    // Ground-floor storefront, awning and horizontal floor band
+    const sw = d * 0.72;
+    const shop = box(scene, 0.05, 1.15, sw, shopMats[variant % 3], faceX + 0.02, 1.0, z);
+    shop.renderOrder = 1;
+    box(scene, 0.34, 0.12, sw + 0.3, awningMats[variant % 3], faceX - 0.14, 1.68, z);
+    box(scene, w + 0.12, 0.14, d + 0.12, roofMat, x, h - 0.55, z);
+    // Facade pilasters and rooftop antenna
+    box(scene, 0.16, h, 0.24, buildingBodyMats[(variant + 1) % 3], faceX - 0.04, h / 2, z - d / 2 + 0.2);
+    box(scene, 0.16, h, 0.24, buildingBodyMats[(variant + 1) % 3], faceX - 0.04, h / 2, z + d / 2 - 0.2);
+    box(scene, 0.05, 1.9, 0.05, roofMat, x - w * 0.28, h + 1.0, z + d * 0.24);
+    box(scene, 1.0, 0.04, 0.04, roofMat, x - w * 0.28, h + 1.45, z + d * 0.24);
+    box(scene, 0.7, 0.035, 0.035, roofMat, x - w * 0.28, h + 1.72, z + d * 0.24);
   }
   const buildingDefs = isMobile
     ? [
@@ -540,6 +641,59 @@ export function createActualScene({ canvas, chipsEl, hero, onReady }) {
         [19.0, -50, 10, 9, 7.2, 1, 3],
       ];
   for (const def of buildingDefs) addBuilding(...def);
+  {
+    const winGeo = new THREE.PlaneGeometry(0.62, 0.92);
+    winGeo.rotateY(-Math.PI / 2);
+    const winMesh = new THREE.InstancedMesh(
+      winGeo,
+      new THREE.MeshBasicMaterial({ color: 0xffffff, toneMapped: false }),
+      windowItems.length,
+    );
+    const dummy = new THREE.Object3D();
+    const col = new THREE.Color();
+    windowItems.forEach((item, i) => {
+      dummy.position.set(item.x, item.y, item.z);
+      dummy.updateMatrix();
+      winMesh.setMatrixAt(i, dummy.matrix);
+      winMesh.setColorAt(i, col.setHex(item.color));
+    });
+    winMesh.instanceMatrix.needsUpdate = true;
+    if (winMesh.instanceColor) winMesh.instanceColor.needsUpdate = true;
+    scene.add(winMesh);
+    const sillGeo = new THREE.BoxGeometry(0.08, 0.07, 0.8);
+    const sillMesh = new THREE.InstancedMesh(sillGeo, roofMat, sillItems.length);
+    sillItems.forEach((item, i) => {
+      dummy.position.set(item.x, item.y, item.z);
+      dummy.updateMatrix();
+      sillMesh.setMatrixAt(i, dummy.matrix);
+    });
+    sillMesh.instanceMatrix.needsUpdate = true;
+    scene.add(sillMesh);
+    // Balcony slabs and railings on the avenue facade
+    const slabMesh = new THREE.InstancedMesh(
+      new THREE.BoxGeometry(0.52, 0.08, 0.98),
+      mat(0x2a333a, 0.85, 0.1),
+      Math.max(1, balconyItems.length),
+    );
+    const railMesh = new THREE.InstancedMesh(
+      new THREE.BoxGeometry(0.05, 0.42, 0.98),
+      mat(0x1a2228, 0.7, 0.3),
+      Math.max(1, balconyItems.length),
+    );
+    balconyItems.forEach((item, i) => {
+      dummy.position.set(item.x - 0.24, item.y, item.z);
+      dummy.updateMatrix();
+      slabMesh.setMatrixAt(i, dummy.matrix);
+      dummy.position.set(item.x - 0.49, item.y + 0.24, item.z);
+      dummy.updateMatrix();
+      railMesh.setMatrixAt(i, dummy.matrix);
+    });
+    slabMesh.count = balconyItems.length;
+    railMesh.count = balconyItems.length;
+    slabMesh.instanceMatrix.needsUpdate = true;
+    railMesh.instanceMatrix.needsUpdate = true;
+    scene.add(slabMesh, railMesh);
+  }
 
   /* ---------- Street lamps (emissive head + glow sprite + light pool) ---------- */
   const poleMat = mat(0x1b232a, 0.7, 0.3);
@@ -573,49 +727,16 @@ export function createActualScene({ canvas, chipsEl, hero, onReady }) {
   if (!isMobile) addLamp(-10.15, -12, 1, 4.6, 0);
 
   /* ---------- Palm trees with gentle sway ---------- */
-  const palmTrunkMat = mat(0x6b5138, 0.95, 0.0);
-  const palmLeafMats = [mat(0x16583e, 0.86, 0.0), mat(0x22774f, 0.86, 0.0)];
-  const palmTrunkGeo = new THREE.CylinderGeometry(0.13, 0.24, 4.8, 7);
-  const palmFrondGeo = new THREE.ConeGeometry(0.32, 3.0, 4, 1);
-  palmFrondGeo.translate(0, 1.5, 0);
-  const coconutGeo = new THREE.SphereGeometry(0.15, 8, 6);
-  const coconutMat = mat(0x4b3421, 0.95, 0.0);
   const palms = [];
   function addPalm(x, z, scale, baseY, phase) {
-    const group = new THREE.Group();
+    const { group, crown } = createPalm({
+      scale,
+      trunkColor: 0x6b5138,
+      leafColors: [0x16583e, 0x22774f, 0x1d6846],
+      rnd,
+    });
     group.position.set(x, baseY, z);
-    const trunk = new THREE.Mesh(palmTrunkGeo, palmTrunkMat);
-    trunk.scale.set(scale, scale, scale);
-    trunk.position.y = 2.4 * scale;
-    trunk.castShadow = useShadows;
-    trunk.receiveShadow = useShadows;
-    group.add(trunk);
-    const crown = new THREE.Group();
-    crown.position.y = 4.74 * scale;
-    group.add(crown);
-    // Outer ring (more horizontal) + inner ring (more upright)
-    const ringA = 6;
-    for (let i = 0; i < ringA; i++) {
-      const leaf = new THREE.Mesh(palmFrondGeo, palmLeafMats[i % 2]);
-      leaf.scale.set(scale * (0.95 + rnd() * 0.2), scale * (0.9 + rnd() * 0.25), scale * 0.95);
-      leaf.rotation.set(0, (i / ringA) * Math.PI * 2 + phase, 1.08 + rnd() * 0.16, "YXZ");
-      leaf.castShadow = useShadows;
-      crown.add(leaf);
-    }
-    const ringB = 5;
-    for (let i = 0; i < ringB; i++) {
-      const leaf = new THREE.Mesh(palmFrondGeo, palmLeafMats[(i + 1) % 2]);
-      leaf.scale.set(scale * 0.8, scale * (0.78 + rnd() * 0.18), scale * 0.8);
-      leaf.rotation.set(0, (i / ringB) * Math.PI * 2 + phase + 0.55, 0.62 + rnd() * 0.15, "YXZ");
-      leaf.castShadow = useShadows;
-      crown.add(leaf);
-    }
-    for (let i = 0; i < 3; i++) {
-      const nut = new THREE.Mesh(coconutGeo, coconutMat);
-      const a = (i / 3) * Math.PI * 2 + phase;
-      nut.position.set(Math.cos(a) * 0.24 * scale, -0.12 * scale, Math.sin(a) * 0.24 * scale);
-      crown.add(nut);
-    }
+    group.rotation.y = phase;
     scene.add(group);
     palms.push({ crown, phase });
   }
@@ -639,51 +760,47 @@ export function createActualScene({ canvas, chipsEl, hero, onReady }) {
       opacity: 0.62,
       depthWrite: false,
     });
-    const glowBand = new THREE.MeshBasicMaterial({
-      color: 0x1fd28d,
-      transparent: true,
-      opacity: 0.16,
-      blending: THREE.AdditiveBlending,
-      depthWrite: false,
-      toneMapped: false,
-    });
-    const band = plane(gateGroup, 17.2, 1.9, glowBand, 0, 0.026, GATE_Z);
-    band.renderOrder = 1;
-    for (const [x, w] of [[-4.6, 7.8], [4.6, 7.8]]) {
-      const shadow = plane(gateGroup, w + 0.34, 0.5, under, x, 0.028, GATE_Z);
+    // Core ops-demo paint gate: solid white line with dark halo, end caps,
+    // endpoint nodes and lane ticks. No idle glow.
+    const gateLines = {};
+    for (const [id, x, w] of [["left", -4.6, 7.8], ["right", 4.6, 7.8]]) {
+      const shadowMat = new THREE.MeshBasicMaterial({
+        color: 0x060c10,
+        transparent: true,
+        opacity: 0.55,
+        depthWrite: false,
+      });
+      const lineMat = new THREE.MeshBasicMaterial({ color: 0xf5f7f3, toneMapped: false });
+      const haloMat = new THREE.MeshBasicMaterial({
+        color: 0xffffff,
+        transparent: true,
+        opacity: 0,
+        depthWrite: false,
+        toneMapped: false,
+      });
+      const shadow = plane(gateGroup, w + 0.36, 0.5, shadowMat, x, 0.028, GATE_Z);
       shadow.renderOrder = 2;
-      const line = plane(gateGroup, w, 0.24, white, x, 0.038, GATE_Z);
+      const halo = plane(gateGroup, w + 0.12, 0.5, haloMat, x, 0.034, GATE_Z);
+      halo.renderOrder = 2;
+      const line = plane(gateGroup, w, 0.24, lineMat, x, 0.038, GATE_Z);
       line.renderOrder = 3;
+      gateLines[id] = { line, shadowMat, haloMat, baseX: x, w };
     }
-    const nodeGeo = new THREE.CylinderGeometry(0.22, 0.22, 0.07, 16);
-    const postMat = new THREE.MeshBasicMaterial({
-      color: 0xbdf7df,
-      transparent: true,
-      opacity: 0.36,
-      blending: THREE.AdditiveBlending,
-      depthWrite: false,
-      toneMapped: false,
-    });
-    const postGeo = new THREE.CylinderGeometry(0.035, 0.035, 1.5, 6);
+    const nodeGeo = new THREE.CylinderGeometry(0.17, 0.17, 0.06, 16);
     for (const x of [-8.5, -0.7, 0.7, 8.5]) {
       const node = new THREE.Mesh(nodeGeo, white);
-      node.position.set(x, 0.05, GATE_Z);
+      node.position.set(x, 0.048, GATE_Z);
       gateGroup.add(node);
-      const post = new THREE.Mesh(postGeo, postMat);
-      post.position.set(x, 0.8, GATE_Z);
-      gateGroup.add(post);
-      const topGlow = makeGlowSprite(0x59f0b4, 1.1, 1.1, 0.8);
-      topGlow.position.set(x, 1.55, GATE_Z);
-      gateGroup.add(topGlow);
     }
     for (const x of [-5.85, -3.25, 3.25, 5.85]) {
-      const tick = plane(gateGroup, 0.13, 0.78, white, x, 0.036, GATE_Z);
+      const tick = plane(gateGroup, 0.13, 0.72, white, x, 0.036, GATE_Z);
       tick.renderOrder = 3;
     }
+    gateGroup.userData.lines = gateLines;
   }
 
-  /* ---------- Crossing pulses (pooled) ---------- */
-  const pulseGeo = new THREE.RingGeometry(0.55, 0.78, 32);
+  /* ---------- Crossing pulses (pooled, core ellipse 0.15 -> 1.15 m) ---------- */
+  const pulseGeo = new THREE.RingGeometry(0.15, 0.19, 32);
   const pulses = [];
   for (let i = 0; i < 10; i++) {
     const material = new THREE.MeshBasicMaterial({
@@ -700,7 +817,7 @@ export function createActualScene({ canvas, chipsEl, hero, onReady }) {
     mesh.visible = false;
     mesh.renderOrder = 4;
     scene.add(mesh);
-    pulses.push({ mesh, material, age: 0, life: 0.8, active: false });
+    pulses.push({ mesh, material, age: 0, life: 0.63, active: false });
   }
   function spawnPulse(x) {
     let ring = pulses.find((p) => !p.active);
@@ -708,7 +825,7 @@ export function createActualScene({ canvas, chipsEl, hero, onReady }) {
     ring.active = true;
     ring.age = 0;
     ring.mesh.position.x = x;
-    ring.mesh.scale.set(0.7, 0.7, 1);
+    ring.mesh.scale.set(1, 1, 1);
     ring.material.opacity = 0.95;
     ring.mesh.visible = true;
   }
@@ -716,16 +833,17 @@ export function createActualScene({ canvas, chipsEl, hero, onReady }) {
     for (const ring of pulses) {
       if (!ring.active) continue;
       ring.age += delta;
-      const t = ring.age / ring.life;
-      if (t >= 1) {
+      if (ring.age >= ring.life) {
         ring.active = false;
         ring.mesh.visible = false;
         ring.material.opacity = 0;
         continue;
       }
-      const s = 0.7 + t * 2.3;
+      const grow = Math.min(1, ring.age / 0.45);
+      const s = 0.75 + grow * 5.75;
       ring.mesh.scale.set(s, s, 1);
-      ring.material.opacity = 0.95 * (1 - t);
+      ring.material.opacity =
+        ring.age <= 0.45 ? 0.95 : 0.95 * Math.max(0, 1 - (ring.age - 0.45) / 0.18);
     }
   }
 
@@ -753,23 +871,33 @@ export function createActualScene({ canvas, chipsEl, hero, onReady }) {
         if (kept[className] < mobileLimits[className]) kept[className] += 1;
         else hidden = true;
       }
-      const { group, top, length } = createVehicle(className, PALETTE[colorName] ?? PALETTE.white, {
-        halos: true,
-        haloScale: isMobile ? 0.92 : 1,
-        blob: !useShadows,
-        shadow: useShadows,
-      });
+      const { group, top, length, width, wheels, brakeMat } = createVehicle(
+        className,
+        PALETTE[colorName] ?? PALETTE.white,
+        {
+          halos: true,
+          haloScale: isMobile ? 0.92 : 1,
+          blob: !useShadows,
+          shadow: useShadows,
+          variant: laneIndex + i,
+        },
+      );
       const startZ = Z_FAR + ((((i + 0.5) / count) * ROAD_SPAN + laneIndex * 5.2) % ROAD_SPAN);
       const vehicle = {
         mesh: group,
         className,
         colorName,
+        gate: lane.gate,
         laneX: lane.x,
         dir: lane.dir,
+        baseSpeed: lane.speed + (i % 2 ? 0.55 : -0.35),
         speed: lane.speed + (i % 2 ? 0.55 : -0.35),
         z: startZ,
         top,
         length,
+        width,
+        wheels,
+        brakeMat,
         status: "ok",
         statusUntil: 0,
         hidden,
@@ -795,56 +923,88 @@ export function createActualScene({ canvas, chipsEl, hero, onReady }) {
       chip.querySelector(".map-chip-speed").textContent = String(Math.round(vehicle.speed * 3.6));
       chip.style.display = "none";
       chipsEl.appendChild(chip);
-      chips.push({ el: chip, dot: chip.querySelector(".map-chip-dot"), vehicle, half: 44 });
+      chips.push({ el: chip, dot: chip.querySelector(".map-chip-dot"), vehicle, half: 46 });
     }
   }
 
-  /* ---------- Simulated HUD ---------- */
-  const hud = {
-    total: document.querySelector('[data-hud="total"]'),
-    flow: document.querySelector('[data-hud="flow"]'),
-    avg: document.querySelector('[data-hud="avg"]'),
-    car: document.querySelector('[data-hud="car"]'),
-    moto: document.querySelector('[data-hud="moto"]'),
-    bus: document.querySelector('[data-hud="bus"]'),
-    truck: document.querySelector('[data-hud="truck"]'),
+  /* ---------- Core-faithful simulated HUD ---------- */
+  const hud = {};
+  document.querySelectorAll("[data-hud]").forEach((el) => {
+    hud[el.dataset.hud] = el;
+  });
+  const CLASSES = ["car", "moto", "bus", "truck"];
+  const gateCounts = {
+    left: { car: 0, moto: 0, bus: 0, truck: 0 },
+    right: { car: 0, moto: 0, bus: 0, truck: 0 },
   };
-  const classTotals = { car: 0, moto: 0, bus: 0, truck: 0 };
-  const crossedSpeeds = [];
-  const crossingTimes = [];
+  const forwardSpeeds = [];
+  const forwardTimes = [];
+  const gateFlashes = { left: -99, right: -99 };
   let simTime = 0;
   let totalCrossings = 0;
 
-  const formatNumber = (value) => String(Math.round(value)).replace(/\B(?=(\d{3})+(?!\d))/g, "\u2009");
+  const formatNumber = (value) =>
+    String(Math.max(0, Math.round(value))).replace(/\B(?=(\d{3})+(?!\d))/g, "\u00a0");
 
   function updateHud() {
-    if (!hud.total) return;
-    hud.total.textContent = String(totalCrossings);
-    for (const [className, el] of Object.entries({ car: hud.car, moto: hud.moto, bus: hud.bus, truck: hud.truck })) {
-      if (el) el.textContent = String(classTotals[className]);
+    for (const gateName of ["left", "right"]) {
+      let gateTotal = 0;
+      for (const cls of CLASSES) {
+        const count = gateCounts[gateName][cls];
+        gateTotal += count;
+        const el = hud[`${gateName}-${cls}`];
+        if (el) {
+          el.textContent = String(count);
+          el.classList.toggle("is-zero", count === 0);
+        }
+      }
+      const totalEl = hud[`${gateName}-total`];
+      if (totalEl) totalEl.textContent = String(gateTotal);
     }
-    const windowSize = 14;
-    const recent = crossingTimes.filter((t) => t >= simTime - windowSize).length;
+    const windowSize = 60;
+    const recent = forwardTimes.filter((t) => t >= simTime - windowSize).length;
     const duration = Math.max(1, Math.min(windowSize, simTime));
-    const flow = totalCrossings ? Math.round((recent * 3600) / duration) : 0;
-    if (hud.flow) hud.flow.innerHTML = `${formatNumber(flow)} <small>veh/h</small>`;
-    if (crossedSpeeds.length) {
-      const avg = crossedSpeeds.reduce((a, b) => a + b, 0) / crossedSpeeds.length;
-      if (hud.avg) hud.avg.innerHTML = `${Math.round(avg)} <small>km/h</small>`;
+    let flow = totalCrossings ? (recent * 3600) / duration : 0;
+    if (simTime < windowSize) flow = Math.round(flow / 10) * 10;
+    if (hud.flow) hud.flow.textContent = formatNumber(flow);
+    if (forwardSpeeds.length) {
+      const avg = forwardSpeeds.reduce((a, b) => a + b, 0) / forwardSpeeds.length;
+      const p85 = percentile(forwardSpeeds, 0.85);
+      if (hud.avg) hud.avg.textContent = String(Math.round(avg));
+      if (hud.p85) hud.p85.textContent = String(Math.round(p85));
+    } else {
+      if (hud.avg) hud.avg.textContent = "–";
+      if (hud.p85) hud.p85.textContent = "–";
     }
+    if (hud.crossings) hud.crossings.textContent = compactHudCount(totalCrossings);
   }
 
   function onCross(vehicle) {
     totalCrossings += 1;
-    classTotals[vehicle.className] += 1;
-    crossedSpeeds.push(vehicle.speed * 3.6);
-    if (crossedSpeeds.length > 90) crossedSpeeds.shift();
-    crossingTimes.push(simTime);
-    while (crossingTimes.length && crossingTimes[0] < simTime - 16) crossingTimes.shift();
+    if (gateCounts[vehicle.gate] && gateCounts[vehicle.gate][vehicle.className] !== undefined) {
+      gateCounts[vehicle.gate][vehicle.className] += 1;
+    }
+    forwardSpeeds.push(vehicle.speed * 3.6);
+    forwardTimes.push(simTime);
+    while (forwardTimes.length && forwardTimes[0] < simTime - 61) forwardTimes.shift();
+    gateFlashes[vehicle.gate] = simTime;
     vehicle.status = "cross";
-    vehicle.statusUntil = simTime + 1.15;
+    vehicle.statusUntil = simTime + 1.0;
     spawnPulse(vehicle.laneX);
     updateHud();
+  }
+
+  function adjustSpeed(vehicle, dt) {
+    // Gentle car-following so same-lane vehicles never overlap.
+    let gap = Infinity;
+    for (const other of vehicles) {
+      if (other === vehicle || other.hidden || other.laneX !== vehicle.laneX) continue;
+      const ahead = (other.z - vehicle.z) * vehicle.dir;
+      if (ahead > 0 && ahead < gap) gap = ahead;
+    }
+    const safe = vehicle.length + 2.2;
+    const desired = gap < safe + 6 ? Math.max(2.2, (gap - safe) * 1.25) : vehicle.baseSpeed;
+    vehicle.speed += (desired - vehicle.speed) * Math.min(1, dt * 1.6);
   }
 
   function stepVehicle(vehicle, dt) {
@@ -861,12 +1021,24 @@ export function createActualScene({ canvas, chipsEl, hero, onReady }) {
     }
     vehicle.z = z;
     vehicle.mesh.position.z = z;
+    if (vehicle.wheels) {
+      for (const wheel of vehicle.wheels) {
+        wheel.rotation.x -= (vehicle.speed * dt) / (wheel.userData.radius || 0.33);
+      }
+    }
+    if (vehicle.brakeMat) {
+      const braking = vehicle.speed < vehicle.baseSpeed - 0.6 || vehicle.status === "cross";
+      vehicle.brakeMat.color.setHex(braking ? 0xff6a58 : 0xc92a22);
+    }
     if (!wrapped) {
       const crossed =
         vehicle.dir === -1 ? oldZ > GATE_Z && z <= GATE_Z : oldZ < GATE_Z && z >= GATE_Z;
       if (crossed) onCross(vehicle);
     }
-    if (vehicle.status === "cross" && simTime >= vehicle.statusUntil) vehicle.status = "ok";
+    if (vehicle.status === "cross" && simTime >= vehicle.statusUntil) {
+      vehicle.status = "ok";
+      gateFlashes[vehicle.gate] = -99;
+    }
   }
 
   /* ---------- Projected chips (kept inside the scene, clear of overlays) ---------- */
@@ -876,6 +1048,8 @@ export function createActualScene({ canvas, chipsEl, hero, onReady }) {
   const topStrip = hero?.querySelector(".stage-mode") || null;
   const projected = new THREE.Vector3();
   const statusColor = { ok: "ok", cross: "cross" };
+  const gateLines = gateGroup.userData.lines || {};
+  let boxesOn = true;
 
   let blockerCache = [];
   let blockerCacheAt = 0;
@@ -998,17 +1172,39 @@ export function createActualScene({ canvas, chipsEl, hero, onReady }) {
     }
   }
 
-  /* ---------- Camera / resize ---------- */
-  const sceneEl = canvas.parentElement;
-  let viewWidth = 1;
-  let viewHeight = 1;
-  const pointer = { x: 0, y: 0, tx: 0, ty: 0 };
-
-  function basePixelRatio() {
-    const cap = viewWidth < 700 ? 1.3 : 1.7;
-    return Math.min(window.devicePixelRatio || 1, cap);
+  function updateGateFx() {
+    for (const id of ["left", "right"]) {
+      const g = gateLines[id];
+      const elapsed = simTime - gateFlashes[id];
+      const amp = elapsed >= 0 && elapsed < 0.5 ? Math.pow(1 - elapsed / 0.5, 0.6) : 0;
+      if (!g) continue;
+      g.line.scale.x = 1 + amp * 0.03;
+      g.haloMat.opacity = amp * 0.3;
+      g.shadowMat.opacity = 0.55 + amp * 0.28;
+    }
   }
-  let pixelRatio = basePixelRatio();
+
+  function updateOverlay() {
+    updateGateFx();
+    if (!overlay) return;
+    overlay.draw({
+      vehicles: vehicles.map((v) => ({
+        object: v.mesh,
+        width: v.width,
+        length: v.length,
+        top: v.top,
+        speedKmh: v.speed * 3.6,
+        hidden: v.hidden,
+        vehicle: v,
+      })),
+      showBoxes: boxesOn,
+      mobile: viewWidth < 700,
+    });
+  }
+
+  /* ---------- Shared runtime / camera ---------- */
+  let viewWidth = 1;
+  const pointer = { x: 0, y: 0, tx: 0, ty: 0 };
 
   function applyCamera(drift = 0) {
     const aspect = camera.aspect;
@@ -1027,55 +1223,8 @@ export function createActualScene({ canvas, chipsEl, hero, onReady }) {
     );
   }
 
-  function resize() {
-    const rect = sceneEl.getBoundingClientRect();
-    if (rect.width < 4 || rect.height < 4) return;
-    viewWidth = Math.round(rect.width);
-    viewHeight = Math.round(rect.height);
-    const aspect = viewWidth / viewHeight;
-    const compact = aspect < 1.4;
-    camera.aspect = aspect;
-    camera.fov = compact ? (aspect < 1.05 ? 53 : 46) : 41;
-    camera.updateProjectionMatrix();
-    pixelRatio = basePixelRatio();
-    renderer.setPixelRatio(pixelRatio);
-    renderer.setSize(viewWidth, viewHeight, false);
-    chipCountLimit = viewWidth < 700 ? 3 : 5;
-    blockerCacheAt = 0;
-    renderDirty = true;
-  }
-
-  let resizeObserver = null;
-  if ("ResizeObserver" in window) {
-    resizeObserver = new ResizeObserver(resize);
-    resizeObserver.observe(sceneEl);
-  } else {
-    window.addEventListener("resize", resize);
-  }
-
-  const onPointerMove = (event) => {
-    if (!hero) return;
-    const rect = hero.getBoundingClientRect();
-    pointer.tx = ((event.clientX - rect.left) / rect.width - 0.5) * 2;
-    pointer.ty = ((event.clientY - rect.top) / rect.height - 0.5) * 2;
-  };
-  const onPointerLeave = () => {
-    pointer.tx = 0;
-    pointer.ty = 0;
-  };
-  if (hero && window.matchMedia("(pointer: fine)").matches) {
-    hero.addEventListener("pointermove", onPointerMove, { passive: true });
-    hero.addEventListener("pointerleave", onPointerLeave, { passive: true });
-  }
-
-  /* ---------- Controls / lifecycle ---------- */
-  let active = true;
-  let paused = false;
   let labelsOn = true;
-  let started = false;
-  let disposed = false;
-  let renderDirty = true;
-  let rafId = 0;
+  let lastHud = 0;
 
   function syncLabels() {
     chipsEl?.classList.toggle("is-off", !labelsOn);
@@ -1086,50 +1235,45 @@ export function createActualScene({ canvas, chipsEl, hero, onReady }) {
     const steps = Math.round(seconds / dt);
     for (let s = 0; s < steps; s++) {
       simTime += dt;
-      for (const vehicle of vehicles) stepVehicle(vehicle, dt);
+      for (const vehicle of vehicles) {
+        adjustSpeed(vehicle, dt);
+        stepVehicle(vehicle, dt);
+      }
     }
     for (const ring of pulses) {
       ring.active = false;
       ring.mesh.visible = false;
       ring.material.opacity = 0;
     }
-    for (const vehicle of vehicles) vehicle.status = "ok";
-  }
-
-  /* ---------- Render loop with adaptive resolution ---------- */
-  let last = performance.now();
-  let lastHud = 0;
-  let adaptFrames = 0;
-  let adaptTime = 0;
-
-  function maybeAdapt(rawDelta) {
-    if (captureMode || !started) return;
-    if (rawDelta > 0.25) return; // tab switch / long pause: ignore sample
-    adaptFrames += 1;
-    adaptTime += rawDelta;
-    if (adaptFrames < 70) return;
-    const avg = adaptTime / adaptFrames;
-    adaptFrames = 0;
-    adaptTime = 0;
-    const floor = viewWidth < 700 ? 0.82 : 1.0;
-    if (avg > 0.032 && pixelRatio > floor) {
-      pixelRatio = Math.max(floor, +(pixelRatio - 0.18).toFixed(2));
-      renderer.setPixelRatio(pixelRatio);
-      renderDirty = true;
+    for (const vehicle of vehicles) {
+      vehicle.status = "ok";
+      vehicle.speed = vehicle.baseSpeed;
     }
+    gateFlashes.left = -99;
+    gateFlashes.right = -99;
   }
 
-  function frame(now) {
-    if (disposed) return;
-    rafId = requestAnimationFrame(frame);
-    const rawDelta = (now - last) / 1000;
-    last = now;
-    if (!active) return;
-    maybeAdapt(rawDelta);
-    const delta = Math.min(0.05, Math.max(0, rawDelta));
-
-    if (!paused) {
+  const runtime = createSceneRuntime({
+    canvas,
+    sceneEl,
+    scene,
+    camera,
+    renderer,
+    pointerTarget: hero,
+    pointer,
+    captureMode,
+    fov: { wide: 38, medium: 44, narrow: 50 },
+    pixelRatioCap: (width) =>
+      Math.min(window.devicePixelRatio || 1, width < 700 ? 1.3 : 1.7),
+    onResize: (w) => {
+      viewWidth = w;
+      chipCountLimit = w < 700 ? 3 : 5;
+      blockerCacheAt = 0;
+      applyCamera(0);
+    },
+    tick: (delta) => {
       simTime += delta;
+      for (const vehicle of vehicles) adjustSpeed(vehicle, delta);
       for (const vehicle of vehicles) stepVehicle(vehicle, delta);
       updatePulses(delta);
 
@@ -1138,74 +1282,66 @@ export function createActualScene({ canvas, chipsEl, hero, onReady }) {
         palm.crown.rotation.z = Math.sin(simTime * 1.15 + palm.phase) * 0.045;
         palm.crown.rotation.x = Math.sin(simTime * 0.85 + palm.phase * 1.6) * 0.03;
       }
-      // Sea shimmer: scroll the water + glitter layers and breathe opacity
+      // Sea shimmer: scroll the water normal/glitter layers and breathe opacity
       waterTex.offset.y = (waterTex.offset.y + delta * 0.011) % 1;
       waterTex.offset.x = Math.sin(simTime * 0.12) * 0.02;
+      waterNormal.offset.y = (waterNormal.offset.y - delta * 0.022) % 1;
+      waterNormal.offset.x = Math.sin(simTime * 0.09) * 0.015;
       glitterTex.offset.y = (glitterTex.offset.y - delta * 0.017) % 1;
-      glitterMat.opacity = 0.58 + Math.sin(simTime * 0.9) * 0.2;
+      glitterMat.opacity = 0.42 + Math.sin(simTime * 0.9) * 0.15;
       corridorTex.offset.y = (corridorTex.offset.y - delta * 0.022) % 1;
-      corridorMat.opacity = 0.72 + Math.sin(simTime * 0.7 + 1.2) * 0.16;
+      corridorMat.opacity = 0.62 + Math.sin(simTime * 0.7 + 1.2) * 0.14;
 
       // Camera parallax + slow breathing drift
       pointer.x += (pointer.tx - pointer.x) * 0.05;
       pointer.y += (pointer.ty - pointer.y) * 0.05;
       const drift = captureMode ? 0 : Math.sin(simTime * 0.18) * 0.35;
       applyCamera(drift);
-    }
-
-    if (!paused || renderDirty) {
-      renderer.render(scene, camera);
-      renderDirty = false;
-      if (!started) {
-        started = true;
-        onReady?.();
+    },
+    afterFrame: (now) => {
+      updateChips();
+      updateOverlay();
+      if (now - lastHud > 250) {
+        if (!runtime.isPaused()) updateHud();
+        lastHud = now;
       }
-    }
-    updateChips();
-    if (now - lastHud > 250) {
-      if (!paused) updateHud();
-      lastHud = now;
-    }
-  }
+    },
+    onReady,
+    onContextLost,
+  });
 
-  prewarm(10.5);
+  prewarm(12);
   updateHud();
   syncLabels();
-  resize();
   applyCamera(0);
-  requestAnimationFrame(frame);
+  runtime.start();
 
   /* ---------- Public controller ---------- */
   return {
     setActive(value) {
-      const next = Boolean(value);
-      if (active === next) return;
-      active = next;
-      last = performance.now();
+      runtime.setActive(value);
     },
     setPaused(value) {
-      paused = Boolean(value);
-      if (!paused) last = performance.now();
-      renderDirty = true;
+      runtime.setPaused(value);
     },
     setLabels(value) {
       labelsOn = Boolean(value);
       syncLabels();
     },
+    setBoxes(value) {
+      boxesOn = Boolean(value);
+    },
     setGate(value) {
       gateGroup.visible = Boolean(value);
-      renderDirty = true;
+      runtime.invalidate();
     },
     destroy() {
-      if (disposed) return;
-      disposed = true;
-      cancelAnimationFrame(rafId);
-      if (resizeObserver) resizeObserver.disconnect();
-      else window.removeEventListener("resize", resize);
-      hero?.removeEventListener("pointermove", onPointerMove);
-      hero?.removeEventListener("pointerleave", onPointerLeave);
+      runtime.destroy();
+      overlay?.destroy();
       pulses.forEach((p) => p.material.dispose());
       pulseGeo.dispose();
+      envMap.dispose?.();
+      renderer.forceContextLoss?.();
       renderer.dispose();
     },
   };

@@ -10,16 +10,20 @@ import * as THREE from "./assets/vendor/three/three.module.min.js";
 import {
   PALETTE,
   createVehicle,
+  createPalm,
   makeGlowSprite,
-  makeCrownCluster,
   unitBox,
 } from "./scene-vehicles.js";
+import { createEnvMap, normalMapFromCanvas } from "./scene-env.js";
+import { createTrackingOverlay } from "./scene-overlay.js";
+import { createSceneRuntime } from "./scene-runtime.js";
 
-export function createConceptScene({ canvas, chipsEl, hero, onReady }) {
+export function createConceptScene({ canvas, chipsEl, hero, onReady, onContextLost }) {
   const params = new URLSearchParams(window.location.search);
   const captureMode = params.has("capture");
   const mobileQuery = window.matchMedia("(max-width: 760px)");
   let isMobile = mobileQuery.matches;
+  const sceneEl = canvas.parentElement;
 
   let seed = 48217;
   const rnd = () => {
@@ -66,7 +70,12 @@ export function createConceptScene({ canvas, chipsEl, hero, onReady }) {
   });
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
-  renderer.toneMappingExposure = 1.4;
+  renderer.toneMappingExposure = 1.12;
+  const useShadows = !isMobile;
+  if (useShadows) {
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  }
 
   const maxAniso = Math.min(8, renderer.capabilities.getMaxAnisotropy());
   function canvasTexture(width, height, draw, repeat = [1, 1], repeatY = true) {
@@ -154,7 +163,10 @@ export function createConceptScene({ canvas, chipsEl, hero, onReady }) {
 
   const scene = new THREE.Scene();
   scene.background = makeSkyTexture();
-  scene.fog = new THREE.FogExp2(0x2c2f52, 0.0078);
+  scene.fog = new THREE.FogExp2(0x5a445c, 0.0068);
+  const envMap = createEnvMap(renderer, "concept");
+  scene.environment = envMap;
+  scene.environmentIntensity = 0.85;
 
   /* ---------- Ground / road textures ---------- */
   const asphaltTex = canvasTexture(
@@ -226,18 +238,38 @@ export function createConceptScene({ canvas, chipsEl, hero, onReady }) {
   );
 
   /* ---------- Camera ---------- */
-  const CAM_POS = new THREE.Vector3(20.2, 11.0, 25.2);
-  const CAM_TARGET = new THREE.Vector3(-2.6, 1.9, -2.6);
-  const CAM_COMPACT_POS = new THREE.Vector3(21.5, 14.8, 31.0);
-  const CAM_COMPACT_TARGET = new THREE.Vector3(0.0, 1.0, -1.4);
-  const camera = new THREE.PerspectiveCamera(40, 16 / 9, 0.1, 260);
+  const CAM_POS = new THREE.Vector3(18.4, 8.6, 24.6);
+  const CAM_TARGET = new THREE.Vector3(-2.2, 2.0, -2.2);
+  const CAM_COMPACT_POS = new THREE.Vector3(20.0, 12.4, 29.5);
+  const CAM_COMPACT_TARGET = new THREE.Vector3(0.0, 1.2, -1.4);
+  const camera = new THREE.PerspectiveCamera(37, 16 / 9, 0.1, 260);
+  const trackingCanvas = sceneEl.querySelector("[data-scene-tracking]");
+  const overlay = trackingCanvas
+    ? createTrackingOverlay({ canvas: trackingCanvas, sceneEl, camera })
+    : null;
 
   /* ---------- Lights ---------- */
-  scene.add(new THREE.HemisphereLight(0xa8b4ff, 0x383046, 1.55));
-  const keyLight = new THREE.DirectionalLight(0xffab7e, 2.2);
-  keyLight.position.set(-22, 9, -18);
+  const hemi = new THREE.HemisphereLight(0x9fa8ff, 0x2b2438, 0.65);
+  scene.add(hemi);
+  const keyLight = new THREE.DirectionalLight(0xffa678, 2.75);
+  keyLight.position.set(-22, 11, -18);
+  keyLight.target.position.set(0, 0, 0);
   scene.add(keyLight);
-  const fill = new THREE.DirectionalLight(0x7aa4ff, 0.85);
+  scene.add(keyLight.target);
+  if (useShadows) {
+    keyLight.castShadow = true;
+    keyLight.shadow.mapSize.set(2048, 2048);
+    const sc = keyLight.shadow.camera;
+    sc.left = -30;
+    sc.right = 30;
+    sc.top = 28;
+    sc.bottom = -28;
+    sc.near = 1;
+    sc.far = 100;
+    keyLight.shadow.bias = -0.0005;
+    keyLight.shadow.normalBias = 0.03;
+  }
+  const fill = new THREE.DirectionalLight(0x6f9cff, 0.42);
   fill.position.set(18, 14, 24);
   scene.add(fill);
 
@@ -274,13 +306,70 @@ export function createConceptScene({ canvas, chipsEl, hero, onReady }) {
 
   /* ---------- Ground, roads, sidewalks ---------- */
   const ground = plane(scene, 260, 260, mat(0x1b222e, 0.98, 0.0), 0, -0.07, -20);
-  const roadMat = new THREE.MeshStandardMaterial({ map: asphaltTex, color: 0xf2f5fa, roughness: 0.86, metalness: 0.12 });
+  const asphaltNormal = normalMapFromCanvas(
+    renderer,
+    (ctx, w, h) => {
+      ctx.fillStyle = "#808080";
+      ctx.fillRect(0, 0, w, h);
+      for (let i = 0; i < 1800; i++) {
+        const v = rnd() > 0.5 ? 190 : 70;
+        ctx.fillStyle = `rgba(${v},${v},${v},0.25)`;
+        ctx.fillRect(rnd() * w, rnd() * h, 1 + rnd() * 2, 1 + rnd() * 2);
+      }
+    },
+    256,
+    1.5,
+    [10, 10],
+  );
+  const roadMat = new THREE.MeshStandardMaterial({
+    map: asphaltTex,
+    normalMap: asphaltNormal,
+    normalScale: new THREE.Vector2(0.38, 0.38),
+    color: 0xe8eef7,
+    roughness: 0.34,
+    metalness: 0.18,
+    envMapIntensity: 1.25,
+  });
   const ewRoad = plane(scene, 116, ROAD_HALF * 2, roadMat, 0, 0, 0);
   const nsRoad = plane(scene, ROAD_HALF * 2, 92, roadMat, 0, 0.008, -12);
 
-  const sidewalkMat = new THREE.MeshStandardMaterial({ map: sidewalkTex, color: 0xb9c0cb, roughness: 0.92, metalness: 0.03 });
+  const sidewalkMat = new THREE.MeshStandardMaterial({
+    map: sidewalkTex,
+    color: 0xb9c0cb,
+    roughness: 0.55,
+    metalness: 0.06,
+    envMapIntensity: 0.75,
+  });
   for (const [sx, sz] of [[1, 1], [1, -1], [-1, 1], [-1, -1]]) {
     box(scene, 30, 0.28, 30, sidewalkMat, sx * 20.05, 0, sz * 20.05);
+  }
+  // Wet-road puddles reflecting the dusk sky and signals
+  {
+    const puddleGeo = new THREE.CircleGeometry(1, 22);
+    const puddleMat = new THREE.MeshStandardMaterial({
+      color: 0x101a26,
+      roughness: 0.05,
+      metalness: 0.55,
+      envMapIntensity: 1.9,
+      transparent: true,
+      opacity: 0.62,
+      depthWrite: false,
+    });
+    for (const [x, z, sx, sz] of [
+      [17, 2.3, 2.6, 1.0],
+      [-15, -2.4, 2.2, 0.9],
+      [2.8, 18, 1.0, 2.4],
+      [-2.6, -16, 0.9, 2.1],
+      [27, -3.1, 2.0, 0.8],
+      [-26, 3.2, 1.9, 0.85],
+    ]) {
+      const p = new THREE.Mesh(puddleGeo, puddleMat);
+      p.rotation.x = -Math.PI / 2;
+      p.position.set(x, 0.05, z);
+      p.scale.set(sx, sz, 1);
+      p.renderOrder = 1;
+      scene.add(p);
+    }
   }
   // Street-level curb strips
   const curbMat = mat(0x8b929d, 0.86, 0.05);
@@ -375,6 +464,7 @@ export function createConceptScene({ canvas, chipsEl, hero, onReady }) {
   const shopWarm = basicMat(0xffb770, 0.8, true);
   const shopCool = basicMat(0x7fd8e8, 0.62, true);
   const shopTeal = basicMat(0x66e0c2, 0.58, true);
+  const awningMats = [mat(0x7a2b2b, 0.85, 0.05), mat(0x1f4a63, 0.85, 0.05), mat(0x4a3566, 0.85, 0.05)];
   const windowItems = [];
 
   function addBuilding(x, z, w, d, h, variant, faces) {
@@ -404,11 +494,27 @@ export function createConceptScene({ canvas, chipsEl, hero, onReady }) {
       // Ground-floor storefront strip
       const sw = span * 0.7;
       const sy = BASE_Y + 0.95;
-      if (face === "+x") plane(scene, sw, 1.15, shop, x + w / 2 + 0.04, sy, z, 0, Math.PI / 2);
-      else if (face === "-x") plane(scene, sw, 1.15, shop, x - w / 2 - 0.04, sy, z, 0, -Math.PI / 2);
-      else if (face === "+z") plane(scene, sw, 1.15, shop, x, sy, z + d / 2 + 0.04, 0, 0);
-      else plane(scene, sw, 1.15, shop, x, sy, z - d / 2 - 0.04, 0, Math.PI);
+      const aw = awningMats[variant % awningMats.length];
+      if (face === "+x") {
+        plane(scene, sw, 1.15, shop, x + w / 2 + 0.04, sy, z, 0, Math.PI / 2);
+        box(scene, 0.34, 0.1, sw + 0.25, aw, x + w / 2 + 0.15, BASE_Y + 1.62, z);
+      } else if (face === "-x") {
+        plane(scene, sw, 1.15, shop, x - w / 2 - 0.04, sy, z, 0, -Math.PI / 2);
+        box(scene, 0.34, 0.1, sw + 0.25, aw, x - w / 2 - 0.15, BASE_Y + 1.62, z);
+      } else if (face === "+z") {
+        plane(scene, sw, 1.15, shop, x, sy, z + d / 2 + 0.04, 0, 0);
+        box(scene, sw + 0.25, 0.1, 0.34, aw, x, BASE_Y + 1.62, z + d / 2 + 0.15);
+      } else {
+        plane(scene, sw, 1.15, shop, x, sy, z - d / 2 - 0.04, 0, Math.PI);
+        box(scene, sw + 0.25, 0.1, 0.34, aw, x, BASE_Y + 1.62, z - d / 2 - 0.15);
+      }
     }
+    // Cornice band, vertical pilasters and rooftop antenna
+    box(scene, w + 0.22, 0.16, d + 0.22, roofMat, x, BASE_Y + h - 0.45, z);
+    box(scene, 0.2, h, 0.2, bodyMats[(variant + 1) % 4], x + w / 2 - 0.14, BASE_Y + h / 2, z + d / 2 - 0.14);
+    box(scene, 0.2, h, 0.2, bodyMats[(variant + 1) % 4], x - w / 2 + 0.14, BASE_Y + h / 2, z - d / 2 + 0.14);
+    box(scene, 0.05, 1.8, 0.05, roofMat, x - w * 0.28, BASE_Y + h + 0.95, z + d * 0.26);
+    box(scene, 0.9, 0.04, 0.04, roofMat, x - w * 0.28, BASE_Y + h + 1.42, z + d * 0.26);
   }
 
   const buildingDefs = [
@@ -491,26 +597,18 @@ export function createConceptScene({ canvas, chipsEl, hero, onReady }) {
   if (!isMobile) addLamp(26, 7.4, 0, -1, 5.0);
 
   /* ---------- Palms ---------- */
-  const palmTrunkMat = mat(0x5e4a3a, 0.95, 0.0);
-  const palmTrunkGeo = new THREE.CylinderGeometry(0.12, 0.24, 4.6, 7);
   const palms = [];
   function addPalm(x, z, scale, phase) {
     box(scene, 1.25, 0.28, 1.25, mat(0x565d69, 0.9, 0.05), x, BASE_Y + 0.1, z);
-    const trunk = new THREE.Mesh(palmTrunkGeo, palmTrunkMat);
-    trunk.scale.set(scale, scale, scale);
-    trunk.position.set(x, BASE_Y + 2.3 * scale + 0.1, z);
-    scene.add(trunk);
-    const crown = new THREE.Group();
-    crown.position.set(x, BASE_Y + 4.65 * scale + 0.1, z);
-    const a = makeCrownCluster(0x2c7a52, 0.92 * scale, 3);
-    const b = makeCrownCluster(0x1f5e43, 0.72 * scale, 3);
-    b.position.y = 0.32 * scale;
-    b.rotation.y = 0.8;
-    const c = makeCrownCluster(0x3a8f5d, 0.55 * scale, 2);
-    c.position.y = -0.28 * scale;
-    c.rotation.y = 1.9;
-    crown.add(a, b, c);
-    scene.add(crown);
+    const { group, crown } = createPalm({
+      scale,
+      trunkColor: 0x5e4a3a,
+      leafColors: [0x2c7a52, 0x1f5e43, 0x3a8f5d],
+      rnd,
+    });
+    group.position.set(x, BASE_Y + 0.1, z);
+    group.rotation.y = phase;
+    scene.add(group);
     palms.push({ crown, phase });
   }
   addPalm(-9.6, 12.4, 0.98, 0.4);
@@ -606,13 +704,13 @@ export function createConceptScene({ canvas, chipsEl, hero, onReady }) {
   }
 
   /* ---------- Pedestrians ---------- */
-  const legGeo = new THREE.BoxGeometry(0.15, 0.64, 0.17);
+  const legGeo = new THREE.CapsuleGeometry(0.075, 0.5, 3, 8);
   legGeo.translate(0, -0.32, 0);
-  const armGeo = new THREE.BoxGeometry(0.11, 0.54, 0.13);
+  const armGeo = new THREE.CapsuleGeometry(0.052, 0.44, 3, 6);
   armGeo.translate(0, -0.27, 0);
-  const bodyGeo = new THREE.BoxGeometry(0.44, 0.64, 0.27);
-  const headGeo = new THREE.SphereGeometry(0.155, 10, 8);
-  const hairGeo = new THREE.SphereGeometry(0.165, 9, 6, 0, Math.PI * 2, 0, Math.PI * 0.55);
+  const bodyGeo = new THREE.CapsuleGeometry(0.2, 0.32, 3, 10);
+  const headGeo = new THREE.SphereGeometry(0.155, 12, 10);
+  const hairGeo = new THREE.SphereGeometry(0.165, 10, 6, 0, Math.PI * 2, 0, Math.PI * 0.55);
   const pedJacks = [0xd8584a, 0x3b7bd8, 0xe0b14a, 0x4aa987, 0xb05fc9, 0xe3e6ee];
   const pedPants = [0x262d3a, 0x3c3340, 0x2a3a46, 0x343042, 0x1e2632, 0x4a3b33];
   const skinMat = mat(0xc98f63, 0.82, 0.0);
@@ -627,10 +725,16 @@ export function createConceptScene({ canvas, chipsEl, hero, onReady }) {
     legR.position.set(0.11, 0.66, 0);
     const body = new THREE.Mesh(bodyGeo, jacket);
     body.position.y = 1.0;
+    body.scale.z = 0.72;
+    body.castShadow = true;
     const armL = new THREE.Mesh(armGeo, jacket);
     const armR = new THREE.Mesh(armGeo, jacket);
-    armL.position.set(-0.28, 1.26, 0);
-    armR.position.set(0.28, 1.26, 0);
+    armL.position.set(-0.27, 1.26, 0);
+    armR.position.set(0.27, 1.26, 0);
+    legL.castShadow = true;
+    legR.castShadow = true;
+    armL.castShadow = true;
+    armR.castShadow = true;
     const head = new THREE.Mesh(headGeo, skinMat);
     head.position.y = 1.49;
     const hair = new THREE.Mesh(hairGeo, mat(index % 2 ? 0x1b1410 : 0x3a2a1d, 0.92, 0.0));
@@ -749,14 +853,19 @@ export function createConceptScene({ canvas, chipsEl, hero, onReady }) {
   const activeVehicles = [];
 
   vehicleDefs.forEach((def, index) => {
-    const { group, top, length } = createVehicle(def.kind, PALETTE[def.color] ?? PALETTE.white, {
-      halos: true,
-      haloScale: isMobile ? 0.84 : 1,
-      blob: true,
-      shadow: false,
-      helmet: def.helmet !== false,
-      riderColor: def.riderColor,
-    });
+    const { group, top, length, width, wheels, brakeMat } = createVehicle(
+      def.kind,
+      PALETTE[def.color] ?? PALETTE.white,
+      {
+        halos: true,
+        haloScale: isMobile ? 0.84 : 1,
+        blob: !useShadows,
+        shadow: useShadows,
+        helmet: def.helmet !== false,
+        riderColor: def.riderColor,
+        variant: index,
+      },
+    );
     let hidden = false;
     if (mobileLimits) {
       if (kept[def.kind] < mobileLimits[def.kind]) kept[def.kind] += 1;
@@ -770,6 +879,9 @@ export function createConceptScene({ canvas, chipsEl, hero, onReady }) {
       mesh: group,
       top,
       length,
+      width,
+      wheels,
+      brakeMat,
       stopCoord: -def.dir * STOP,
       pos: start,
       speed: def.cruise,
@@ -883,14 +995,31 @@ export function createConceptScene({ canvas, chipsEl, hero, onReady }) {
   };
   const eventEls = Array.from(document.querySelectorAll("[data-concept-events] li"));
   const eventTextEls = eventEls.map((li) => li.querySelector(".event-text"));
+  const eventAnnouncer = document.querySelector("[data-concept-announcer]");
   const EVENT_INDEX = { speed: 0, red: 1, helmet: 2 };
   const eventFlashUntil = { speed: 0, red: 0, helmet: 0 };
 
   let simTime = 0;
   let totalPassed = 0;
   let totalEvents = 0;
+  let warming = false;
+  let lastAnnounceMs = -10000;
   const passedSpeeds = [];
   let hudDirty = true;
+
+  function announceEvent(type, detail) {
+    if (!eventAnnouncer || warming || sceneEl.hidden) return;
+    const now = performance.now();
+    if (now - lastAnnounceMs < 6000) return;
+    lastAnnounceMs = now;
+    const message =
+      type === "speed"
+        ? `Evento simulado: exceso de velocidad, placa SIM-217, ${detail} kilómetros por hora.`
+        : type === "red"
+          ? "Evento simulado: luz roja, placa SIM-301."
+          : "Evento simulado: motociclista sin casco, placa SIM-482.";
+    eventAnnouncer.textContent = message;
+  }
 
   function triggerEvent(type, detail) {
     totalEvents += 1;
@@ -905,6 +1034,7 @@ export function createConceptScene({ canvas, chipsEl, hero, onReady }) {
       eventEls[idx2]?.classList.toggle("is-live", eventFlashUntil[key] > simTime);
     }
     hudDirty = true;
+    announceEvent(type, detail);
   }
 
   function updateHud() {
@@ -1043,6 +1173,15 @@ export function createConceptScene({ canvas, chipsEl, hero, onReady }) {
         triggerEvent("helmet");
       }
     }
+    if (v.wheels) {
+      for (const wheel of v.wheels) {
+        wheel.rotation.x -= (v.speed * dt) / (wheel.userData.radius || 0.33);
+      }
+    }
+    if (v.brakeMat) {
+      const braking = v.speed < v.cruise * 0.7 || v.speed < 1.2;
+      v.brakeMat.color.setHex(braking ? 0xff6a58 : 0xc92a22);
+    }
     syncVehicleMesh(v);
   }
 
@@ -1069,12 +1208,12 @@ export function createConceptScene({ canvas, chipsEl, hero, onReady }) {
   }
 
   /* ---------- Projected chips (kept clear of overlays) ---------- */
-  const sceneEl = canvas.parentElement;
   const copyEl = hero?.querySelector(".hero-copy") || null;
   const metricsEl = hero?.querySelector(".hero-metrics:not([hidden])") || null;
   const bottomEl = hero?.querySelector(".hero-bottom") || null;
   const topStrip = hero?.querySelector(".stage-mode") || null;
   const badgeEl = hero?.querySelector("[data-concept-badge]") || null;
+  let boxesOn = true;
   const projected = new THREE.Vector3();
   let viewWidth = 1;
   let viewHeight = 1;
@@ -1257,15 +1396,8 @@ export function createConceptScene({ canvas, chipsEl, hero, onReady }) {
     }
   }
 
-  /* ---------- Camera, pointer, resize ---------- */
+  /* ---------- Shared runtime / camera ---------- */
   const pointer = { x: 0, y: 0, tx: 0, ty: 0 };
-
-  function basePixelRatio() {
-    if (captureMode) return Math.min(window.devicePixelRatio || 1, 1.5);
-    const cap = viewWidth < 700 ? 1.3 : 1.65;
-    return Math.min(window.devicePixelRatio || 1, cap);
-  }
-  let pixelRatio = basePixelRatio();
 
   function applyCamera(drift = 0) {
     const aspect = camera.aspect;
@@ -1284,55 +1416,8 @@ export function createConceptScene({ canvas, chipsEl, hero, onReady }) {
     );
   }
 
-  function resize() {
-    const rect = sceneEl.getBoundingClientRect();
-    if (rect.width < 4 || rect.height < 4) return;
-    viewWidth = Math.round(rect.width);
-    viewHeight = Math.round(rect.height);
-    const aspect = viewWidth / viewHeight;
-    const compact = aspect < 1.4;
-    camera.aspect = aspect;
-    camera.fov = compact ? (aspect < 1.05 ? 52 : 46) : 40;
-    camera.updateProjectionMatrix();
-    pixelRatio = basePixelRatio();
-    renderer.setPixelRatio(pixelRatio);
-    renderer.setSize(viewWidth, viewHeight, false);
-    chipCountLimit = viewWidth < 700 ? 3 : 5;
-    blockerCacheAt = 0;
-    renderDirty = true;
-  }
-
-  let resizeObserver = null;
-  if ("ResizeObserver" in window) {
-    resizeObserver = new ResizeObserver(resize);
-    resizeObserver.observe(sceneEl);
-  } else {
-    window.addEventListener("resize", resize);
-  }
-
-  const onPointerMove = (event) => {
-    if (!hero || captureMode) return;
-    const rect = hero.getBoundingClientRect();
-    pointer.tx = ((event.clientX - rect.left) / rect.width - 0.5) * 2;
-    pointer.ty = ((event.clientY - rect.top) / rect.height - 0.5) * 2;
-  };
-  const onPointerLeave = () => {
-    pointer.tx = 0;
-    pointer.ty = 0;
-  };
-  if (hero && !captureMode && window.matchMedia("(pointer: fine)").matches) {
-    hero.addEventListener("pointermove", onPointerMove, { passive: true });
-    hero.addEventListener("pointerleave", onPointerLeave, { passive: true });
-  }
-
-  /* ---------- Controls / lifecycle ---------- */
-  let active = true;
-  let paused = false;
   let labelsOn = true;
-  let started = false;
-  let disposed = false;
-  let renderDirty = true;
-  let rafId = 0;
+  let lastHud = 0;
 
   function syncLabels() {
     chipsEl?.classList.toggle("is-off", !labelsOn);
@@ -1341,44 +1426,52 @@ export function createConceptScene({ canvas, chipsEl, hero, onReady }) {
   function prewarm(seconds) {
     const dt = 1 / 30;
     const steps = Math.round(seconds / dt);
+    warming = true;
     for (let i = 0; i < steps; i++) stepSim(dt);
+    warming = false;
     for (const key of Object.keys(EVENT_INDEX)) eventFlashUntil[key] = 0;
     sweepEventFlashes();
     updateHud();
   }
 
-  /* ---------- Render loop with adaptive resolution ---------- */
-  let last = performance.now();
-  let lastHud = 0;
-  let adaptFrames = 0;
-  let adaptTime = 0;
-
-  function maybeAdapt(rawDelta) {
-    if (captureMode || !started) return;
-    if (rawDelta > 0.25) return;
-    adaptFrames += 1;
-    adaptTime += rawDelta;
-    if (adaptFrames < 70) return;
-    const avg = adaptTime / adaptFrames;
-    adaptFrames = 0;
-    adaptTime = 0;
-    const floor = viewWidth < 700 ? 0.82 : 1.0;
-    if (avg > 0.032 && pixelRatio > floor) {
-      pixelRatio = Math.max(floor, +(pixelRatio - 0.18).toFixed(2));
-      renderer.setPixelRatio(pixelRatio);
-      renderDirty = true;
-    }
+  function updateOverlay() {
+    if (!overlay) return;
+    overlay.draw({
+      vehicles: activeVehicles.map((v) => ({
+        object: v.mesh,
+        width: v.width,
+        length: v.length,
+        top: v.top,
+        speedKmh: v.speed * 3.6,
+        hidden: Boolean(v.hidden),
+        vehicle: v,
+      })),
+      showBoxes: boxesOn,
+      mobile: viewWidth < 700,
+    });
   }
 
-  function frame(now) {
-    if (disposed) return;
-    rafId = requestAnimationFrame(frame);
-    const rawDelta = (now - last) / 1000;
-    last = now;
-    if (!active) return;
-    maybeAdapt(rawDelta);
-    const delta = Math.min(0.05, Math.max(0, rawDelta));
-    if (!paused) {
+  const runtime = createSceneRuntime({
+    canvas,
+    sceneEl,
+    scene,
+    camera,
+    renderer,
+    pointerTarget: hero,
+    pointer,
+    captureMode,
+    fov: { wide: 37, medium: 44, narrow: 50 },
+    pixelRatioCap: (width) =>
+      captureMode
+        ? Math.min(window.devicePixelRatio || 1, 1.5)
+        : Math.min(window.devicePixelRatio || 1, width < 700 ? 1.3 : 1.65),
+    onResize: (w) => {
+      viewWidth = w;
+      chipCountLimit = w < 700 ? 3 : 5;
+      blockerCacheAt = 0;
+      applyCamera(0);
+    },
+    tick: (delta) => {
       stepSim(delta);
       updateAlertMarkers();
       for (const palm of palms) {
@@ -1389,58 +1482,49 @@ export function createConceptScene({ canvas, chipsEl, hero, onReady }) {
       pointer.y += (pointer.ty - pointer.y) * 0.05;
       const drift = captureMode ? 0 : Math.sin(simTime * 0.17) * 0.3;
       applyCamera(drift);
-    }
-    if (!paused || renderDirty) {
-      renderer.render(scene, camera);
-      renderDirty = false;
-      if (!started) {
-        started = true;
-        onReady?.();
+    },
+    afterFrame: (now) => {
+      updateChips();
+      updateOverlay();
+      if (now - lastHud > 250) {
+        if (!runtime.isPaused() && hudDirty) updateHud();
+        lastHud = now;
       }
-    }
-    updateChips();
-    if (now - lastHud > 250) {
-      if (!paused && hudDirty) updateHud();
-      lastHud = now;
-    }
-  }
+    },
+    onReady,
+    onContextLost,
+  });
 
   prewarm(11.5);
   syncLabels();
   updateSignals(simTime);
-  resize();
   applyCamera(0);
-  requestAnimationFrame(frame);
+  runtime.start();
 
   /* ---------- Public controller ---------- */
   return {
     setActive(value) {
-      const next = Boolean(value);
-      if (active === next) return;
-      active = next;
-      last = performance.now();
+      runtime.setActive(value);
     },
     setPaused(value) {
-      paused = Boolean(value);
-      if (!paused) last = performance.now();
-      renderDirty = true;
+      runtime.setPaused(value);
     },
     setLabels(value) {
       labelsOn = Boolean(value);
       syncLabels();
+    },
+    setBoxes(value) {
+      boxesOn = Boolean(value);
     },
     setGate(value) {
       // Concept scene has no virtual gate; the control is hidden for this scene.
       void value;
     },
     destroy() {
-      if (disposed) return;
-      disposed = true;
-      cancelAnimationFrame(rafId);
-      if (resizeObserver) resizeObserver.disconnect();
-      else window.removeEventListener("resize", resize);
-      hero?.removeEventListener("pointermove", onPointerMove);
-      hero?.removeEventListener("pointerleave", onPointerLeave);
+      runtime.destroy();
+      overlay?.destroy();
+      envMap.dispose?.();
+      renderer.forceContextLoss?.();
       renderer.dispose();
     },
   };

@@ -1,0 +1,8 @@
+{
+  "standard": "WCAG2AA",
+  "threshold": 5,
+  "timeout": 30000,
+  "chromeLaunchConfig": {
+    "args": ["--no-sandbox", "--disable-setuid-sandbox"]
+  }
+}

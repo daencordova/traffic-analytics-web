@@ -1,0 +1,20 @@
+{
+  "name": "traffic-analytics-web-tooling",
+  "private": true,
+  "description": "Dev-only lint/audit tooling for the static Traffic Analytics landing page.",
+  "scripts": {
+    "lint:js": "eslint site/script.js site/scene.js site/scene-actual.js site/scene-concept.js site/scene-env.js site/scene-overlay.js site/scene-runtime.js site/scene-theme.js site/scene-vehicles.js",
+    "validate:html": "html-validate site/index.html",
+    "check:links": "python3 scripts/check_links.py site",
+    "audit:a11y": "pa11y --config .pa11yrc.json http://127.0.0.1:8765/",
+    "audit:lighthouse": "lhci autorun"
+  },
+  "devDependencies": {
+    "@eslint/js": "^9.15.0",
+    "@lhci/cli": "^0.14.0",
+    "eslint": "^9.15.0",
+    "globals": "^15.12.0",
+    "html-validate": "^8.0.0",
+    "pa11y": "^8.0.0"
+  }
+}

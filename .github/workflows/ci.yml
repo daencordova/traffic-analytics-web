@@ -1,0 +1,45 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Check local links and assets
+        run: python3 scripts/check_links.py site
+
+      - name: Test asset stamping
+        run: python3 scripts/stamp_assets.py site /tmp/traffic-analytics-web-site
+
+      - name: Install tooling
+        run: npm install --no-audit --no-fund
+
+      - name: Lint JavaScript
+        run: npm run lint:js
+
+      - name: Validate HTML
+        run: npm run validate:html
+
+      - name: Accessibility audit (pa11y)
+        run: |
+          python3 -m http.server 8765 --directory site &
+          sleep 2
+          npm run audit:a11y
+
+      - name: Lighthouse CI
+        run: npm run audit:lighthouse

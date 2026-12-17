@@ -1,6 +1,5 @@
-/* Shared low-poly vehicle factory, glow sprites and blob shadows.
-   Used by both the current scene (scene-actual.js) and the conceptual
-   scene (scene-concept.js). Purely illustrative geometry. */
+/* Shared low-poly-but-refined vehicle factory, glow sprites, shadows and palms.
+   Used by both scenes. Purely illustrative geometry, 100% procedural. */
 
 import * as THREE from "./assets/vendor/three/three.module.min.js";
 
@@ -8,10 +7,10 @@ export const PALETTE = {
   blue: 0x2f7bf6,
   white: 0xe9eef0,
   silver: 0x9da9b3,
-  pink: 0xe85aa6,
-  green: 0x0bbf7a,
-  orange: 0xf08a24,
-  red: 0xd8332a,
+  pink: 0xcc79a7,
+  green: 0x009e73,
+  orange: 0xd55e00,
+  red: 0xb92f2a,
   yellow: 0xf0c040,
   dark: 0x27323b,
 };
@@ -39,8 +38,8 @@ const glowTexture = radialTexture([
 ]);
 
 const blobTexture = radialTexture([
-  [0, "rgba(0,0,0,0.72)"],
-  [0.55, "rgba(0,0,0,0.42)"],
+  [0, "rgba(0,0,0,0.78)"],
+  [0.55, "rgba(0,0,0,0.44)"],
   [1, "rgba(0,0,0,0)"],
 ]);
 
@@ -85,33 +84,69 @@ export function makeBlobShadow(width, length) {
 /* ---------- Materials & geometries ---------- */
 
 const materialCache = new Map();
-function stdMat(key, params) {
-  if (!materialCache.has(key)) {
-    materialCache.set(key, new THREE.MeshStandardMaterial(params));
-  }
+function cachedMat(key, build) {
+  if (!materialCache.has(key)) materialCache.set(key, build());
   return materialCache.get(key);
 }
-function paint(color) {
-  return stdMat(`paint-${color}`, { color, roughness: 0.3, metalness: 0.55 });
+export function stdMat(key, params) {
+  return cachedMat(key, () => new THREE.MeshStandardMaterial(params));
 }
-const trimMat = () => stdMat("trim", { color: 0x1a2128, roughness: 0.62, metalness: 0.25 });
-const glassMat = () => stdMat("glass", { color: 0x13202b, roughness: 0.12, metalness: 0.65 });
-const whiteMat = () => stdMat("white", { color: 0xe6eaea, roughness: 0.45, metalness: 0.25 });
-const cargoMat = () => stdMat("cargo", { color: 0xcfd6d8, roughness: 0.7, metalness: 0.15 });
-const wheelMat = () => stdMat("wheel", { color: 0x0b0e11, roughness: 0.92, metalness: 0.05 });
+function paint(color) {
+  return cachedMat(`physpaint-${color}`, () =>
+    new THREE.MeshPhysicalMaterial({
+      color,
+      roughness: 0.3,
+      metalness: 0.55,
+      clearcoat: 1,
+      clearcoatRoughness: 0.14,
+      envMapIntensity: 1.25,
+    }),
+  );
+}
+export function paintMaterial(color) {
+  return paint(color);
+}
+const trimMat = () => stdMat("trim", { color: 0x161c22, roughness: 0.58, metalness: 0.3, envMapIntensity: 0.7 });
+const chromeMat = () =>
+  cachedMat("chrome", () =>
+    new THREE.MeshStandardMaterial({ color: 0xb9c4cc, roughness: 0.18, metalness: 0.95, envMapIntensity: 1.4 }),
+  );
+const glassMat = () =>
+  cachedMat("glass", () =>
+    new THREE.MeshPhysicalMaterial({
+      color: 0x0d1b26,
+      roughness: 0.08,
+      metalness: 0.5,
+      clearcoat: 1,
+      clearcoatRoughness: 0.04,
+      envMapIntensity: 1.6,
+    }),
+  );
+const whiteMat = () => stdMat("white", { color: 0xe3e8e8, roughness: 0.42, metalness: 0.25, envMapIntensity: 0.8 });
+const cargoMat = () => stdMat("cargo", { color: 0xcdd4d6, roughness: 0.62, metalness: 0.2, envMapIntensity: 0.7 });
+const wheelMat = () => stdMat("wheel", { color: 0x0b0e11, roughness: 0.9, metalness: 0.05 });
+const hubMat = () => stdMat("hub", { color: 0x8b959c, roughness: 0.35, metalness: 0.8 });
 const suitMat = () => stdMat("suit", { color: 0x222c34, roughness: 0.85, metalness: 0.05 });
 const skinMat = () => stdMat("skin", { color: 0xc98f63, roughness: 0.8, metalness: 0.0 });
 const hairMat = () => stdMat("hair", { color: 0x16110e, roughness: 0.9, metalness: 0.0 });
-const helmetMat = () => stdMat("helmet", { color: 0xeef2f3, roughness: 0.2, metalness: 0.35 });
+const helmetMat = () =>
+  cachedMat("helmet", () =>
+    new THREE.MeshPhysicalMaterial({ color: 0xeef2f3, roughness: 0.2, metalness: 0.3, clearcoat: 1, clearcoatRoughness: 0.1 }),
+  );
 
 const headLampMat = new THREE.MeshBasicMaterial({ color: 0xfff2c8, toneMapped: false });
 const tailLampMat = new THREE.MeshBasicMaterial({ color: 0xff4136, toneMapped: false });
 const signLampMat = new THREE.MeshBasicMaterial({ color: 0xffb648, toneMapped: false });
 
 const unitBox = new THREE.BoxGeometry(1, 1, 1);
-const wheelSmall = new THREE.CylinderGeometry(0.33, 0.33, 0.24, 14);
-const wheelLarge = new THREE.CylinderGeometry(0.46, 0.46, 0.3, 14);
-const wheelMoto = new THREE.CylinderGeometry(0.3, 0.3, 0.12, 12);
+const wheelGeos = new Map();
+function wheelGeo(radius, width) {
+  const key = `${radius}-${width}`;
+  if (!wheelGeos.has(key)) {
+    wheelGeos.set(key, new THREE.CylinderGeometry(radius, radius, width, 18));
+  }
+  return wheelGeos.get(key);
+}
 const headSphere = new THREE.SphereGeometry(0.19, 14, 10);
 const mirrorCap = new THREE.SphereGeometry(0.09, 8, 6);
 
@@ -123,12 +158,50 @@ function addBox(parent, material, w, h, d, x, y, z) {
   return mesh;
 }
 
-function addWheel(parent, geometry, x, y, z) {
-  const wheel = new THREE.Mesh(geometry, wheelMat());
-  wheel.position.set(x, y, z);
-  wheel.rotation.z = Math.PI / 2;
-  parent.add(wheel);
-  return wheel;
+function addWheel(parent, radius, width, x, z, wheels) {
+  const pivot = new THREE.Group();
+  pivot.position.set(x, radius, z);
+  const tire = new THREE.Mesh(wheelGeo(radius, width), wheelMat());
+  tire.rotation.z = Math.PI / 2;
+  pivot.add(tire);
+  const hub = new THREE.Mesh(wheelHubGeo(radius, width), hubMat());
+  hub.rotation.z = Math.PI / 2;
+  pivot.add(hub);
+  pivot.userData.radius = radius;
+  parent.add(pivot);
+  wheels.push(pivot);
+  return pivot;
+}
+const hubGeos = new Map();
+function wheelHubGeo(radius, width) {
+  const key = `${radius}-${width}`;
+  if (!hubGeos.has(key)) hubGeos.set(key, new THREE.CylinderGeometry(radius * 0.55, radius * 0.55, width + 0.02, 12));
+  return hubGeos.get(key);
+}
+
+/* Side-profile extrude helper: points are [z, y] in metres, front is +Z. */
+function profileMesh(parent, points, width, material, bevel = 0.045) {
+  const shape = new THREE.Shape();
+  points.forEach(([z, y], i) => {
+    if (i === 0) shape.moveTo(z, y);
+    else shape.lineTo(z, y);
+  });
+  shape.closePath();
+  const geo = new THREE.ExtrudeGeometry(shape, {
+    depth: Math.max(0.01, width - bevel * 2),
+    bevelEnabled: bevel > 0,
+    bevelThickness: bevel,
+    bevelSize: bevel,
+    bevelSegments: 2,
+    steps: 1,
+    curveSegments: 4,
+  });
+  geo.translate(0, 0, -(width - bevel * 2) / 2);
+  geo.rotateY(-Math.PI / 2);
+  const mesh = new THREE.Mesh(geo, material);
+  mesh.castShadow = true;
+  parent.add(mesh);
+  return mesh;
 }
 
 function addHalos(group, points, scale = 1) {
@@ -142,80 +215,196 @@ function addHalos(group, points, scale = 1) {
 
 /* ---------- Vehicle builders (front faces local +Z) ---------- */
 
+const CAR_VARIANTS = [
+  {
+    // Sedan
+    body: [
+      [-2.05, 0.36],
+      [-2.05, 0.8],
+      [-1.9, 0.93],
+      [-1.15, 0.98],
+      [1.25, 0.98],
+      [1.82, 0.88],
+      [2.06, 0.72],
+      [2.06, 0.42],
+      [1.92, 0.3],
+      [-1.88, 0.3],
+    ],
+    cabin: [
+      [-1.22, 0.96],
+      [-0.78, 1.42],
+      [-0.12, 1.46],
+      [0.5, 1.38],
+      [1.02, 0.96],
+    ],
+    roof: [1.46, 0.07, 0.98, 1.435, -0.26],
+    top: 1.52,
+    length: 4.0,
+    width: 1.79,
+    wheelR: 0.33,
+    wheelZ: 1.28,
+  },
+  {
+    // Hatch / crossover
+    body: [
+      [-2.0, 0.4],
+      [-2.0, 0.92],
+      [-1.85, 1.02],
+      [-1.2, 1.06],
+      [1.2, 1.04],
+      [1.78, 0.96],
+      [2.02, 0.78],
+      [2.02, 0.46],
+      [1.88, 0.34],
+      [-1.85, 0.34],
+    ],
+    cabin: [
+      [-1.82, 1.02],
+      [-1.58, 1.62],
+      [-0.3, 1.68],
+      [0.48, 1.56],
+      [1.0, 1.02],
+    ],
+    roof: [1.46, 0.07, 1.25, 1.655, -0.58],
+    top: 1.74,
+    length: 4.0,
+    width: 1.84,
+    wheelR: 0.36,
+    wheelZ: 1.26,
+  },
+  {
+    // Pickup / utility
+    body: [
+      [-2.05, 0.42],
+      [-2.05, 0.94],
+      [-1.9, 1.02],
+      [-0.35, 1.04],
+      [1.2, 1.04],
+      [1.78, 0.96],
+      [2.02, 0.78],
+      [2.02, 0.46],
+      [1.88, 0.34],
+      [-1.85, 0.34],
+    ],
+    cabin: [
+      [-0.28, 1.02],
+      [-0.12, 1.58],
+      [0.42, 1.62],
+      [0.98, 1.02],
+    ],
+    roof: [1.46, 0.07, 0.62, 1.595, 0.16],
+    bed: [1.52, 0.1, 1.5, 0, 1.06, -1.18],
+    top: 1.68,
+    length: 4.0,
+    width: 1.86,
+    wheelR: 0.36,
+    wheelZ: 1.26,
+  },
+];
+
 function createCar(colorHex, opts) {
   const g = new THREE.Group();
+  const wheels = [];
+  const variant = CAR_VARIANTS[(opts.variant ?? Math.abs(colorHex) ?? 0) % CAR_VARIANTS.length];
   const body = paint(colorHex);
   const trim = trimMat();
-  addBox(g, body, 1.72, 0.44, 4.0, 0, 0.6, 0);
-  addBox(g, trim, 1.76, 0.2, 4.04, 0, 0.39, 0);
-  addBox(g, body, 1.68, 0.2, 1.12, 0, 0.9, 1.32);
-  addBox(g, body, 1.68, 0.2, 0.86, 0, 0.9, -1.5);
-  addBox(g, glassMat(), 1.47, 0.5, 1.85, 0, 1.1, -0.12);
-  addBox(g, body, 1.42, 0.1, 1.52, 0, 1.39, -0.12);
-  addBox(g, trim, 1.74, 0.16, 0.16, 0, 0.48, 2.01);
-  addBox(g, trim, 1.74, 0.16, 0.16, 0, 0.48, -2.01);
+  const tailMat = new THREE.MeshBasicMaterial({ color: 0xc92a22, toneMapped: false });
+  profileMesh(g, variant.body, variant.width, body, 0.06);
+  profileMesh(g, variant.cabin, variant.width - 0.22, glassMat(), 0.04);
+  // Roof skin in body colour
+  addBox(g, body, variant.roof[0], variant.roof[1], variant.roof[2], 0, variant.roof[3], variant.roof[4]);
+  if (variant.bed) addBox(g, trim, ...variant.bed);
+  // Bumpers, sill and mirrors
+  addBox(g, trim, variant.width + 0.02, 0.16, 0.18, 0, 0.45, variant.length / 2 + 0.01);
+  addBox(g, trim, variant.width + 0.02, 0.18, 0.18, 0, 0.48, -variant.length / 2 - 0.01);
+  addBox(g, trim, variant.width + 0.03, 0.13, variant.length * 0.82, 0, 0.31, 0);
   for (const sx of [-1, 1]) {
-    addBox(g, body, 0.16, 0.09, 0.22, sx * 0.93, 1.04, 0.62);
-    addWheel(g, wheelSmall, sx * 0.88, 0.33, 1.28);
-    addWheel(g, wheelSmall, sx * 0.88, 0.33, -1.3);
+    addBox(g, body, 0.16, 0.09, 0.22, sx * (variant.width / 2 + 0.08), 1.04, 0.62);
+    addWheel(g, variant.wheelR, 0.24, sx * (variant.width / 2 - 0.02), variant.wheelZ, wheels);
+    addWheel(g, variant.wheelR, 0.24, sx * (variant.width / 2 - 0.02), -variant.wheelZ, wheels);
+    // dark wheel-arch flares
+    for (const wz of [variant.wheelZ, -variant.wheelZ]) {
+      addBox(g, trim, 0.07, 0.2, 0.88, sx * (variant.width / 2 + 0.01), variant.wheelR + 0.06, wz);
+    }
   }
-  for (const sx of [-0.55, 0.55]) {
-    addBox(g, headLampMat, 0.3, 0.1, 0.06, sx, 0.73, 2.0);
-    addBox(g, tailLampMat, 0.3, 0.1, 0.06, sx, 0.75, -2.0);
+  // Lamps, plate and chrome strip
+  for (const sx of [-0.54, 0.54]) {
+    addBox(g, headLampMat, 0.34, 0.1, 0.07, sx, 0.74, variant.length / 2 + 0.02);
+    addBox(g, tailMat, 0.36, 0.1, 0.07, sx, 0.82, -variant.length / 2 - 0.02);
   }
+  addBox(g, chromeMat(), 0.72, 0.035, 0.03, 0, 0.62, -variant.length / 2 - 0.045);
+  addBox(g, whiteMat(), 0.38, 0.11, 0.03, 0, 0.56, -variant.length / 2 - 0.04);
+  addBox(g, trim, 0.82, 0.1, 0.05, 0, 0.62, variant.length / 2 + 0.04);
   if (opts.halos) {
     addHalos(
       g,
       [
-        [-0.55, 0.73, 2.08, 0xffe2a8, 1.15],
-        [0.55, 0.73, 2.08, 0xffe2a8, 1.15],
-        [-0.55, 0.75, -2.08, 0xff3a2a, 0.85],
-        [0.55, 0.75, -2.08, 0xff3a2a, 0.85],
+        [-0.54, 0.74, variant.length / 2 + 0.1, 0xffe2a8, 1.0],
+        [0.54, 0.74, variant.length / 2 + 0.1, 0xffe2a8, 1.0],
+        [-0.54, 0.82, -variant.length / 2 - 0.1, 0xff3a2a, 0.7],
+        [0.54, 0.82, -variant.length / 2 - 0.1, 0xff3a2a, 0.7],
       ],
       opts.haloScale,
     );
   }
   if (opts.blob) g.add(makeBlobShadow(2.5, 5.0));
-  return { group: g, top: 1.5, length: 4.0, width: 1.76 };
+  return { group: g, top: variant.top, length: variant.length, width: variant.width, wheels, brakeMat: tailMat };
 }
 
 function createMoto(colorHex, opts) {
   const g = new THREE.Group();
+  const wheels = [];
   const body = paint(colorHex);
   const dark = trimMat();
+  const tailMat = new THREE.MeshBasicMaterial({ color: 0xc92a22, toneMapped: false });
   const rider = opts.riderColor
     ? stdMat(`rider-${opts.riderColor}`, { color: opts.riderColor, roughness: 0.8, metalness: 0.05 })
     : suitMat();
-  addBox(g, body, 0.42, 0.3, 1.5, 0, 0.62, 0);
-  addBox(g, dark, 0.36, 0.1, 0.62, 0, 0.82, -0.34);
-  addBox(g, dark, 0.1, 0.52, 0.1, 0, 0.8, 0.6);
-  addBox(g, dark, 0.64, 0.05, 0.06, 0, 1.12, 0.6);
-  addWheel(g, wheelMoto, 0, 0.3, 0.66);
-  addWheel(g, wheelMoto, 0, 0.3, -0.64);
-  // Rider: legs, torso, arms
+  profileMesh(
+    g,
+    [
+      [-0.78, 0.56],
+      [-0.5, 0.78],
+      [0.06, 0.84],
+      [0.52, 0.78],
+      [0.86, 0.7],
+      [0.82, 0.52],
+      [0.38, 0.44],
+      [-0.5, 0.44],
+    ],
+    0.3,
+    body,
+    0.04,
+  );
+  addBox(g, dark, 0.34, 0.09, 0.6, 0, 0.84, -0.32);
+  addBox(g, dark, 0.08, 0.56, 0.08, 0, 0.86, 0.62);
+  addBox(g, dark, 0.66, 0.045, 0.05, 0, 1.14, 0.62);
+  addWheel(g, 0.3, 0.13, 0, 0.66, wheels);
+  addWheel(g, 0.3, 0.13, 0, -0.64, wheels);
+  // Rider
   for (const sx of [-1, 1]) {
-    addBox(g, suitMat(), 0.15, 0.42, 0.2, sx * 0.25, 0.7, 0.02);
-    addBox(g, rider, 0.12, 0.36, 0.12, sx * 0.29, 1.2, 0.26).rotation.x = -0.85;
+    addBox(g, suitMat(), 0.14, 0.42, 0.2, sx * 0.23, 0.74, 0.04);
+    addBox(g, rider, 0.11, 0.36, 0.12, sx * 0.29, 1.22, 0.28).rotation.x = -0.85;
   }
-  addBox(g, rider, 0.48, 0.56, 0.34, 0, 1.14, -0.12);
+  addBox(g, rider, 0.46, 0.56, 0.33, 0, 1.16, -0.1);
   const head = new THREE.Mesh(headSphere, opts.helmet === false ? skinMat() : helmetMat());
-  head.position.set(0, 1.6, -0.08);
+  head.position.set(0, 1.61, -0.07);
+  head.castShadow = true;
   g.add(head);
   if (opts.helmet === false) {
-    // Bare head: visible hair, no helmet shell or visor
-    addBox(g, hairMat(), 0.3, 0.11, 0.3, 0, 1.75, -0.11);
-    addBox(g, hairMat(), 0.32, 0.2, 0.1, 0, 1.64, -0.24);
+    addBox(g, hairMat(), 0.3, 0.11, 0.3, 0, 1.76, -0.1);
+    addBox(g, hairMat(), 0.32, 0.2, 0.1, 0, 1.65, -0.23);
   } else {
-    addBox(g, glassMat(), 0.25, 0.1, 0.08, 0, 1.62, 0.09);
+    addBox(g, glassMat(), 0.25, 0.1, 0.08, 0, 1.63, 0.1);
   }
-  addBox(g, headLampMat, 0.14, 0.11, 0.05, 0, 0.82, 0.77);
-  addBox(g, tailLampMat, 0.14, 0.09, 0.05, 0, 0.78, -0.76);
+  addBox(g, headLampMat, 0.14, 0.11, 0.05, 0, 0.82, 0.88);
+  addBox(g, tailMat, 0.14, 0.09, 0.05, 0, 0.78, -0.82);
   if (opts.halos) {
     addHalos(
       g,
       [
-        [0, 0.82, 0.86, 0xffe2a8, 0.85],
-        [0, 0.78, -0.86, 0xff3a2a, 0.55],
+        [0, 0.82, 0.96, 0xffe2a8, 0.85],
+        [0, 0.78, -0.9, 0xff3a2a, 0.55],
       ],
       opts.haloScale,
     );
@@ -225,79 +414,146 @@ function createMoto(colorHex, opts) {
     blob.position.set(0, 0.03, 0.0);
     g.add(blob);
   }
-  return { group: g, top: 1.95, length: 1.8, width: 0.7 };
+  return { group: g, top: 1.95, length: 1.85, width: 0.72, wheels, brakeMat: tailMat };
 }
 
 function createBus(colorHex, opts) {
   const g = new THREE.Group();
+  const wheels = [];
   const body = paint(colorHex);
   const white = whiteMat();
   const glass = glassMat();
   const trim = trimMat();
-  addBox(g, body, 2.15, 2.12, 6.4, 0, 1.34, 0);
-  addBox(g, white, 2.17, 0.16, 6.42, 0, 0.5, 0);
-  addBox(g, white, 2.18, 0.16, 6.2, 0, 2.46, 0);
-  addBox(g, glass, 2.19, 0.72, 5.0, 0, 1.78, -0.25);
-  addBox(g, glass, 1.84, 0.78, 0.06, 0, 1.68, 3.21);
-  addBox(g, glass, 1.8, 0.66, 0.06, 0, 1.74, -3.21);
-  addBox(g, signLampMat, 1.3, 0.22, 0.05, 0, 2.3, 3.22);
-  addBox(g, trim, 2.17, 0.24, 0.16, 0, 0.46, 3.22);
-  addBox(g, trim, 2.17, 0.24, 0.16, 0, 0.46, -3.22);
+  const tailMat = new THREE.MeshBasicMaterial({ color: 0xc92a22, toneMapped: false });
+  profileMesh(
+    g,
+    [
+      [-3.18, 0.42],
+      [-3.18, 2.68],
+      [-2.92, 2.92],
+      [2.62, 2.92],
+      [3.14, 2.56],
+      [3.18, 0.5],
+      [2.88, 0.32],
+      [-2.9, 0.32],
+    ],
+    2.14,
+    body,
+    0.09,
+  );
+  addBox(g, white, 2.17, 0.16, 6.3, 0, 0.5, 0);
+  addBox(g, trim, 2.17, 0.16, 6.2, 0, 0.37, 0);
+  addBox(g, white, 1.9, 0.14, 4.4, 0, 3.0, -0.3); // roof AC unit
+  // Side glazing bands
   for (const sx of [-1, 1]) {
-    addWheel(g, wheelLarge, sx * 0.98, 0.46, 2.0);
-    addWheel(g, wheelLarge, sx * 0.98, 0.46, -2.0);
+    addBox(g, glass, 0.04, 0.78, 5.1, sx * 1.075, 1.86, -0.22);
+    addBox(g, trim, 0.05, 0.06, 5.2, sx * 1.08, 1.42, -0.22);
+    addWheel(g, 0.46, 0.3, sx * 0.98, 2.0, wheels);
+    addWheel(g, 0.46, 0.3, sx * 0.98, -2.0, wheels);
   }
+  addBox(g, glass, 1.86, 0.82, 0.06, 0, 1.78, 3.16);
+  addBox(g, glass, 1.8, 0.68, 0.06, 0, 1.82, -3.18);
+  addBox(g, signLampMat, 1.25, 0.22, 0.05, 0, 2.44, 3.14);
+  addBox(g, trim, 2.15, 0.22, 0.16, 0, 0.46, 3.18);
+  addBox(g, trim, 2.15, 0.24, 0.16, 0, 0.46, -3.19);
   for (const sx of [-0.68, 0.68]) {
-    addBox(g, headLampMat, 0.34, 0.14, 0.06, sx, 0.72, 3.22);
-    addBox(g, tailLampMat, 0.32, 0.14, 0.06, sx, 0.74, -3.22);
+    addBox(g, headLampMat, 0.36, 0.14, 0.06, sx, 0.72, 3.2);
+    addBox(g, tailMat, 0.32, 0.14, 0.06, sx, 0.74, -3.21);
+  }
+  // Mirrors
+  for (const sx of [-1, 1]) {
+    addBox(g, trim, 0.08, 0.32, 0.16, sx * 1.24, 2.0, 3.02);
+    addBox(g, trim, 0.22, 0.06, 0.06, sx * 1.14, 2.12, 3.02);
   }
   if (opts.halos) {
     addHalos(
       g,
       [
-        [-0.68, 0.72, 3.3, 0xffe2a8, 1.3],
-        [0.68, 0.72, 3.3, 0xffe2a8, 1.3],
-        [-0.68, 0.74, -3.3, 0xff3a2a, 0.95],
-        [0.68, 0.74, -3.3, 0xff3a2a, 0.95],
+        [-0.68, 0.72, 3.28, 0xffe2a8, 1.15],
+        [0.68, 0.72, 3.28, 0xffe2a8, 1.15],
+        [-0.68, 0.74, -3.3, 0xff3a2a, 0.8],
+        [0.68, 0.74, -3.3, 0xff3a2a, 0.8],
       ],
       opts.haloScale,
     );
   }
   if (opts.blob) g.add(makeBlobShadow(3.0, 7.4));
-  return { group: g, top: 2.75, length: 6.4, width: 2.2 };
+  return { group: g, top: 3.05, length: 6.4, width: 2.2, wheels, brakeMat: tailMat };
 }
 
 function createTruck(colorHex, opts) {
   const g = new THREE.Group();
+  const wheels = [];
   const cab = paint(colorHex);
   const cargo = cargoMat();
   const glass = glassMat();
   const trim = trimMat();
-  addBox(g, trim, 1.9, 0.32, 6.5, 0, 0.56, 0);
-  addBox(g, cab, 2.1, 1.74, 1.9, 0, 1.32, 2.25);
-  addBox(g, glass, 1.85, 0.62, 0.06, 0, 1.72, 3.21);
-  addBox(g, glass, 2.13, 0.52, 0.9, 0, 1.74, 2.62);
-  addBox(g, cargo, 2.2, 2.38, 4.4, 0, 1.52, -1.15);
-  addBox(g, cab, 2.22, 0.22, 4.42, 0, 0.94, -1.15);
-  addBox(g, whiteMat(), 2.21, 0.1, 4.41, 0, 2.72, -1.15);
-  addBox(g, trim, 2.14, 0.2, 0.18, 0, 0.52, 3.24);
-  addBox(g, trim, 2.14, 0.2, 0.18, 0, 0.52, -3.4);
-  for (const sx of [-1, 1]) {
-    addWheel(g, wheelLarge, sx * 0.98, 0.46, 2.3);
-    addWheel(g, wheelLarge, sx * 0.98, 0.46, -1.9);
+  const tailMat = new THREE.MeshBasicMaterial({ color: 0xc92a22, toneMapped: false });
+  // Chassis
+  addBox(g, trim, 1.86, 0.26, 6.5, 0, 0.56, 0);
+  // Cargo box with chamfered silhouette
+  profileMesh(
+    g,
+    [
+      [-3.36, 0.62],
+      [-3.36, 2.92],
+      [-3.2, 3.1],
+      [0.82, 3.1],
+      [0.98, 2.92],
+      [0.98, 0.62],
+    ],
+    2.2,
+    cargo,
+    0.07,
+  );
+  // Roof rail + ribs
+  addBox(g, whiteMat(), 1.92, 0.08, 4.1, 0, 3.14, -1.19);
+  for (const z of [-2.8, -2.0, -1.2, -0.4, 0.4]) {
+    addBox(g, trim, 2.21, 0.05, 0.06, 0, 1.9, z);
   }
+  // Cab
+  profileMesh(
+    g,
+    [
+      [1.12, 0.45],
+      [1.12, 2.62],
+      [1.42, 2.96],
+      [3.02, 2.96],
+      [3.3, 2.56],
+      [3.3, 0.56],
+      [3.02, 0.35],
+      [1.12, 0.35],
+    ],
+    2.04,
+    cab,
+    0.07,
+  );
+  addBox(g, glass, 1.82, 0.62, 0.06, 0, 1.86, 3.27);
+  for (const sx of [-1, 1]) {
+    addBox(g, glass, 0.04, 0.56, 0.86, sx * 1.035, 1.86, 2.62);
+    addWheel(g, 0.46, 0.3, sx * 0.97, 2.22, wheels);
+    addWheel(g, 0.46, 0.3, sx * 0.97, -1.9, wheels);
+    addWheel(g, 0.46, 0.3, sx * 0.97, -2.75, wheels);
+  }
+  addBox(g, trim, 2.12, 0.2, 0.18, 0, 0.5, 3.24);
+  addBox(g, trim, 2.12, 0.2, 0.18, 0, 0.52, -3.38);
+  addBox(g, chromeMat(), 1.1, 0.16, 0.06, 0, 1.08, 3.33);
   for (const sx of [-0.68, 0.68]) {
-    addBox(g, headLampMat, 0.32, 0.14, 0.06, sx, 0.78, 3.22);
-    addBox(g, tailLampMat, 0.3, 0.13, 0.06, sx, 0.78, -3.38);
+    addBox(g, headLampMat, 0.34, 0.14, 0.06, sx, 0.8, 3.29);
+    addBox(g, tailMat, 0.3, 0.13, 0.06, sx, 0.78, -3.4);
+  }
+  for (const sx of [-1, 1]) {
+    addBox(g, trim, 0.08, 0.34, 0.16, sx * 1.18, 2.05, 3.1);
+    addBox(g, trim, 0.22, 0.06, 0.06, sx * 1.08, 2.17, 3.1);
   }
   if (opts.halos) {
     addHalos(
       g,
       [
-        [-0.68, 0.78, 3.3, 0xffe2a8, 1.25],
-        [0.68, 0.78, 3.3, 0xffe2a8, 1.25],
-        [-0.68, 0.78, -3.46, 0xff3a2a, 0.95],
-        [0.68, 0.78, -3.46, 0xff3a2a, 0.95],
+        [-0.68, 0.8, 3.36, 0xffe2a8, 1.15],
+        [0.68, 0.8, 3.36, 0xffe2a8, 1.15],
+        [-0.68, 0.78, -3.48, 0xff3a2a, 0.85],
+        [0.68, 0.78, -3.48, 0xff3a2a, 0.85],
       ],
       opts.haloScale,
     );
@@ -307,12 +563,12 @@ function createTruck(colorHex, opts) {
     blob.position.set(0, 0.03, -0.2);
     g.add(blob);
   }
-  return { group: g, top: 2.95, length: 6.8, width: 2.2 };
+  return { group: g, top: 3.18, length: 6.8, width: 2.22, wheels, brakeMat: tailMat };
 }
 
 /* createVehicle("car" | "moto" | "bus" | "truck", colorHex, options)
    options: { halos = true, haloScale = 1, blob = false, shadow = false,
-              helmet (moto), riderColor (moto) } */
+              helmet (moto), riderColor (moto), variant (car) } */
 export function createVehicle(kind, colorHex, options = {}) {
   const opts = {
     halos: options.halos !== false,
@@ -321,6 +577,7 @@ export function createVehicle(kind, colorHex, options = {}) {
     shadow: Boolean(options.shadow),
     helmet: options.helmet !== false,
     riderColor: options.riderColor,
+    variant: options.variant,
   };
   let built;
   if (kind === "moto") built = createMoto(colorHex, opts);
@@ -336,7 +593,131 @@ export function createVehicle(kind, colorHex, options = {}) {
   return built;
 }
 
-/* Small palm-like sphere foliage helper shared by both scenes. */
+/* ---------- Palms ---------- */
+
+const frondGeoCache = new Map();
+export function makeFrondGeometry(length = 3.0, width = 0.62, segments = 7) {
+  const key = `${length}-${width}-${segments}`;
+  if (frondGeoCache.has(key)) return frondGeoCache.get(key);
+  const positions = [];
+  const uvs = [];
+  const indices = [];
+  for (let i = 0; i <= segments; i++) {
+    const t = i / segments;
+    const y = t * length;
+    const z = t * t * 1.15;
+    const w = width * Math.sin(Math.PI * Math.min(1, 0.14 + t * 0.86)) * (1 - 0.18 * t) + 0.02;
+    positions.push(-w / 2, y, z, w / 2, y, z);
+    uvs.push(0, t, 1, t);
+    if (i < segments) {
+      const a = i * 2;
+      indices.push(a, a + 2, a + 1, a + 1, a + 2, a + 3);
+    }
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
+  geo.setAttribute("uv", new THREE.Float32BufferAttribute(uvs, 2));
+  geo.setIndex(indices);
+  geo.computeVertexNormals();
+  frondGeoCache.set(key, geo);
+  return geo;
+}
+
+const palmTrunkGeo = new THREE.CylinderGeometry(0.13, 0.25, 1, 9);
+const coconutGeo = new THREE.SphereGeometry(0.15, 8, 6);
+const trunkMatCache = new Map();
+const leafMatCache = new Map();
+function leafMat(color) {
+  if (!leafMatCache.has(color)) {
+    leafMatCache.set(
+      color,
+      new THREE.MeshStandardMaterial({
+        color,
+        roughness: 0.85,
+        metalness: 0.0,
+        side: THREE.DoubleSide,
+        envMapIntensity: 0.6,
+      }),
+    );
+  }
+  return leafMatCache.get(color);
+}
+function trunkMat(color) {
+  if (!trunkMatCache.has(color)) {
+    const tex = createTrunkTexture(color);
+    trunkMatCache.set(
+      color,
+      new THREE.MeshStandardMaterial({ map: tex, roughness: 0.95, metalness: 0.0 }),
+    );
+  }
+  return trunkMatCache.get(color);
+}
+function createTrunkTexture(color) {
+  const c = document.createElement("canvas");
+  c.width = 64;
+  c.height = 256;
+  const ctx = c.getContext("2d");
+  ctx.fillStyle = "#" + color.toString(16).padStart(6, "0");
+  ctx.fillRect(0, 0, 64, 256);
+  for (let y = 0; y < 256; y += 12) {
+    ctx.fillStyle = "rgba(0,0,0,0.22)";
+    ctx.fillRect(0, y, 64, 3);
+    ctx.fillStyle = "rgba(255,255,255,0.08)";
+    ctx.fillRect(0, y + 3, 64, 2);
+  }
+  for (let i = 0; i < 160; i++) {
+    const x = (i * 37) % 64;
+    const y = (i * 97) % 256;
+    ctx.fillStyle = i % 2 ? "rgba(255,255,255,0.05)" : "rgba(0,0,0,0.1)";
+    ctx.fillRect(x, y, 1, 6);
+  }
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+  return tex;
+}
+
+/* createPalm({ scale, trunkColor, leafColors, rnd }) -> { group, crown } */
+export function createPalm({ scale = 1, trunkColor = 0x6b5138, leafColors = [0x16583e, 0x22774f], rnd = Math.random } = {}) {
+  const group = new THREE.Group();
+  const height = 4.8 * scale;
+  const trunk = new THREE.Mesh(palmTrunkGeo, trunkMat(trunkColor));
+  trunk.scale.set(scale, height, scale);
+  trunk.position.y = height / 2;
+  trunk.castShadow = true;
+  trunk.receiveShadow = true;
+  group.add(trunk);
+  const crown = new THREE.Group();
+  crown.position.y = height - 0.06 * scale;
+  group.add(crown);
+  const mats = leafColors.map((c) => leafMat(c));
+  const frondGeo = makeFrondGeometry(3.0, 0.68, 7);
+  // Two rings: outer drooping, inner more upright
+  for (let i = 0; i < 7; i++) {
+    const leaf = new THREE.Mesh(frondGeo, mats[i % mats.length]);
+    leaf.scale.set(scale * (0.95 + rnd() * 0.2), scale * (0.92 + rnd() * 0.22), scale * (0.92 + rnd() * 0.18));
+    leaf.rotation.set(1.02 + rnd() * 0.2, (i / 7) * Math.PI * 2 + rnd() * 0.2, 0, "YXZ");
+    leaf.castShadow = true;
+    crown.add(leaf);
+  }
+  for (let i = 0; i < 5; i++) {
+    const leaf = new THREE.Mesh(frondGeo, mats[(i + 1) % mats.length]);
+    leaf.scale.set(scale * 0.8, scale * (0.74 + rnd() * 0.16), scale * 0.76);
+    leaf.rotation.set(0.52 + rnd() * 0.15, (i / 5) * Math.PI * 2 + 0.55, 0, "YXZ");
+    leaf.castShadow = true;
+    crown.add(leaf);
+  }
+  const nutMat = stdMat("coconut", { color: 0x4b3421, roughness: 0.95 });
+  for (let i = 0; i < 3; i++) {
+    const nut = new THREE.Mesh(coconutGeo, nutMat);
+    const a = (i / 3) * Math.PI * 2;
+    nut.position.set(Math.cos(a) * 0.24 * scale, -0.1 * scale, Math.sin(a) * 0.24 * scale);
+    crown.add(nut);
+  }
+  return { group, crown };
+}
+
+/* Small palm-like sphere foliage helper (kept for compatibility). */
 export function makeCrownCluster(color, radius, count = 3) {
   const material = stdMat(`crown-${color}`, { color, roughness: 0.9, metalness: 0.0 });
   const sphere = new THREE.SphereGeometry(radius, 7, 5);
@@ -351,4 +732,4 @@ export function makeCrownCluster(color, radius, count = 3) {
   return group;
 }
 
-export { unitBox, stdMat, mirrorCap };
+export { unitBox, mirrorCap };
