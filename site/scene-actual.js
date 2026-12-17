@@ -363,94 +363,143 @@ export function createActualScene({ canvas, chipsEl, hero, onReady, onContextLos
   const ground = plane(scene, 260, 280, mat(0x21362c, 0.98, 0.0), 0, -0.07, -40);
   ground.receiveShadow = true;
 
-  // Sea on the left side, with animated streak + glitter layers
+  // Sea on the left side: custom animated shader with a tileable procedural
+  // normal map (two scrolling layers), large swell shading, Fresnel, sun
+  // glitter, breaking crests, shoreline foam and matching exponential fog.
   const SEA_X = -17.2;
-  const waterNormal = normalMapFromCanvas(
+  const waterNormalTex = normalMapFromCanvas(
     renderer,
     (ctx, w, h) => {
-      ctx.fillStyle = "#808080";
-      ctx.fillRect(0, 0, w, h);
-      for (let i = 0; i < 260; i++) {
-        const x = rnd() * w;
-        const y = rnd() * h;
-        const len = 14 + rnd() * 70;
-        const g = ctx.createLinearGradient(x, y - 3, x, y + 3);
-        g.addColorStop(0, "rgba(255,255,255,0.0)");
-        g.addColorStop(0.5, `rgba(255,255,255,${0.18 + rnd() * 0.4})`);
-        g.addColorStop(1, "rgba(0,0,0,0.35)");
-        ctx.fillStyle = g;
-        ctx.fillRect(x - len / 2, y - 2, len, 4);
+      const img = ctx.createImageData(w, h);
+      const data = img.data;
+      for (let y = 0; y < h; y++) {
+        for (let x = 0; x < w; x++) {
+          const u = (x / w) * Math.PI * 2;
+          const v = (y / h) * Math.PI * 2;
+          const hgt =
+            Math.sin(u * 3 + v + 0.4) +
+            0.55 * Math.sin(u * 5 - v * 2 + 1.3) +
+            0.35 * Math.sin(u * 7 + v * 4 + 2.1) +
+            0.25 * Math.sin(u * 2 - v * 5 + 0.7);
+          const val = Math.round((hgt / 2.15 * 0.5 + 0.5) * 255);
+          const i = (y * w + x) * 4;
+          data[i] = val;
+          data[i + 1] = val;
+          data[i + 2] = val;
+          data[i + 3] = 255;
+        }
       }
+      ctx.putImageData(img, 0, 0);
     },
     256,
-    1.4,
-    [5, 16],
+    2.6,
+    [1, 1],
   );
-  const seaMat = new THREE.MeshStandardMaterial({
-    map: waterTex,
-    normalMap: waterNormal,
-    normalScale: new THREE.Vector2(0.65, 0.65),
-    color: 0xb9d4e2,
-    roughness: 0.16,
-    metalness: 0.32,
-    envMapIntensity: 1.35,
+  const waterUniforms = {
+    uTime: { value: 0 },
+    uNormal: { value: waterNormalTex },
+    uSun: { value: new THREE.Color(0xffc98f) },
+    uDeep: { value: new THREE.Color(0x052033) },
+    uMid: { value: new THREE.Color(0x0e5b7a) },
+    uSky: { value: new THREE.Color(0x6e7488) },
+    uFog: { value: new THREE.Color(0x6a5a66) },
+    uFogDensity: { value: 0.0068 },
+  };
+  const seaMat = new THREE.ShaderMaterial({
+    uniforms: waterUniforms,
+    vertexShader: `
+      varying vec3 vWorldPos;
+      void main() {
+        vec4 wp = modelMatrix * vec4(position, 1.0);
+        vWorldPos = wp.xyz;
+        gl_Position = projectionMatrix * viewMatrix * wp;
+      }
+    `,
+    fragmentShader: `
+      precision highp float;
+      uniform float uTime;
+      uniform sampler2D uNormal;
+      uniform vec3 uSun;
+      uniform vec3 uDeep;
+      uniform vec3 uMid;
+      uniform vec3 uSky;
+      uniform vec3 uFog;
+      uniform float uFogDensity;
+      varying vec3 vWorldPos;
+
+      float waveHeight(vec2 p, float t) {
+        return sin(p.x * 0.18 + p.y * 0.09 + t * 0.95) * 0.62
+             + sin(p.x * 0.34 - p.y * 0.19 - t * 1.35) * 0.32
+             + sin(p.x * 0.08 + p.y * 0.26 + t * 0.55) * 0.42;
+      }
+
+      vec2 normalAt(vec2 uv) {
+        return texture2D(uNormal, uv).xy * 2.0 - 1.0;
+      }
+
+      void main() {
+        vec2 p = vWorldPos.xz;
+        float t = uTime;
+
+        vec2 nA = normalAt(p * 0.032 + vec2(t * 0.017, -t * 0.011));
+        vec2 nB = normalAt(p * 0.071 + vec2(-t * 0.024, t * 0.016));
+
+        float e = 0.8;
+        float h0 = waveHeight(p, t);
+        float hx = waveHeight(p + vec2(e, 0.0), t);
+        float hz = waveHeight(p + vec2(0.0, e), t);
+        vec3 swellN = normalize(vec3((h0 - hx) * 1.5, 1.25, (h0 - hz) * 1.5));
+        vec3 detailN = vec3((nA.x + nB.x * 0.65) * 1.05, 0.0, (nA.y + nB.y * 0.65) * 1.05);
+        vec3 n = normalize(swellN + detailN);
+
+        vec3 V = normalize(cameraPosition - vWorldPos);
+        float ndv = max(dot(n, V), 0.0);
+        float fres = pow(1.0 - ndv, 3.4);
+        float slope = clamp(dot(n, normalize(vec3(-0.45, 0.72, -0.55))), 0.0, 1.0);
+
+        float tone = clamp(0.12 + slope * 0.58 + h0 * 0.17, 0.0, 1.0);
+        vec3 col = mix(uDeep, uMid, tone);
+        col = mix(col, uSky, clamp(0.04 + fres * 0.42, 0.0, 0.48));
+
+        vec3 sunDir = normalize(vec3(-0.5, 0.2, -0.85));
+        vec3 R = reflect(-V, n);
+        float rdot = max(dot(R, sunDir), 0.0);
+        float spec = pow(rdot, 160.0) * 3.2 + pow(rdot, 20.0) * 0.22;
+        float sparkle = 0.5 + 0.5 * sin(p.x * 2.3 + t * 2.6) * sin(p.y * 3.1 - t * 2.0);
+        float bandCenter = -52.0 + sin(p.y * 0.06 + t * 0.4) * 2.2;
+        float band = exp(-pow((p.x - bandCenter) / 9.5, 2.0));
+        float depthFade = clamp((cameraPosition.z - vWorldPos.z) / 110.0, 0.0, 1.0);
+        col += uSun * (spec + band * (0.13 + 0.24 * sparkle) * depthFade);
+
+        // breaking wave crests
+        float crest = smoothstep(0.55, 1.0, slope * 0.62 + (h0 * 0.25 + 0.5) * 0.4 + nA.x * 0.5);
+        crest *= smoothstep(0.15, 0.9, sparkle);
+        col = mix(col, vec3(0.78, 0.88, 0.9), clamp(crest * 0.15, 0.0, 0.22));
+
+        // moving shoreline surf
+        float shore = smoothstep(-21.5, -17.1, vWorldPos.x);
+        float surfLine = 0.5 + 0.5 * sin(vWorldPos.z * 0.75 - t * 1.5 + sin(vWorldPos.z * 0.2) * 1.2);
+        float foam = shore * (0.25 + 0.55 * smoothstep(0.2, 0.9, surfLine));
+        col = mix(col, vec3(0.84, 0.91, 0.9), clamp(foam, 0.0, 0.78));
+
+        float dist = length(cameraPosition - vWorldPos);
+        float fogFactor = 1.0 - exp(-uFogDensity * uFogDensity * dist * dist);
+        col = mix(col, uFog, clamp(fogFactor, 0.0, 1.0));
+
+        gl_FragColor = vec4(col, 1.0);
+        #include <tonemapping_fragment>
+        #include <colorspace_fragment>
+      }
+    `,
   });
   const sea = plane(scene, 132, 260, seaMat, SEA_X - 66, -0.07, -58);
-  const glitterMat = new THREE.MeshBasicMaterial({
-    map: glitterTex,
-    color: 0xffd9a8,
+  const foamMat = new THREE.MeshBasicMaterial({
+    color: 0xe8f1ee,
     transparent: true,
-    opacity: 0.55,
-    blending: THREE.AdditiveBlending,
+    opacity: 0.36,
     depthWrite: false,
-    toneMapped: false,
-    fog: false,
   });
-  const seaGlitter = plane(scene, 124, 248, glitterMat, SEA_X - 62, -0.045, -58);
-  seaGlitter.renderOrder = 1;
-
-  // Sun reflection corridor: a warm additive strip over the water on the left
-  const corridorTex = canvasTexture(
-    128,
-    256,
-    (ctx, w, h) => {
-      ctx.clearRect(0, 0, w, h);
-      for (let i = 0; i < 90; i++) {
-        const cx = w / 2 + (rnd() - 0.5) * w * (0.25 + rnd() * 0.7);
-        const edge = 1 - Math.abs(cx - w / 2) / (w / 2);
-        ctx.fillStyle = `rgba(255,205,140,${(0.12 + rnd() * 0.45) * Math.max(0.1, edge)})`;
-        ctx.fillRect(cx, rnd() * h, 6 + rnd() * 26, 1.2 + rnd() * 1.4);
-      }
-    },
-    [2, 6],
-  );
-  const corridorMat = new THREE.MeshBasicMaterial({
-    map: corridorTex,
-    transparent: true,
-    opacity: 0.85,
-    blending: THREE.AdditiveBlending,
-    depthWrite: false,
-    toneMapped: false,
-    fog: false,
-  });
-  const corridor = plane(scene, 46, 210, corridorMat, SEA_X - 43, -0.04, -48);
-  corridor.renderOrder = 2;
-
-  // Foam line where the sea meets the sand
-  const foam = plane(
-    scene,
-    0.55,
-    200,
-    new THREE.MeshBasicMaterial({
-      color: 0xe8f1ee,
-      transparent: true,
-      opacity: 0.4,
-      depthWrite: false,
-    }),
-    SEA_X - 0.25,
-    -0.055,
-    -48,
-  );
+  const foam = plane(scene, 0.55, 200, foamMat, SEA_X - 0.25, -0.055, -48);
   foam.renderOrder = 3;
 
   // Beach: dry sand + darker wet strip
@@ -484,6 +533,50 @@ export function createActualScene({ canvas, chipsEl, hero, onReady, onContextLos
     [-150, 5], [-120, 9], [-96, 4], [-70, 12], [-44, 6], [-20, 14], [4, 7],
     [30, 12], [56, 5], [84, 9], [112, 4], [140, 7],
   ]);
+
+  // Warm sun bloom behind the ridges
+  const sunGlow = makeGlowSprite(0xffc27a, 95, 55, 0.42);
+  sunGlow.position.set(4, 15, -158);
+  scene.add(sunGlow);
+
+  // Shoreline rocks and tiny fishing boats for depth and scale
+  {
+    const rockMat = mat(0x3a4044, 0.95, 0.02);
+    const rockGeo = new THREE.DodecahedronGeometry(0.5, 0);
+    for (let i = 0; i < 18; i++) {
+      const rock = new THREE.Mesh(rockGeo, rockMat);
+      const z = 16 - i * 4.6 + (rnd() - 0.5) * 1.5;
+      const x = -17.8 - rnd() * 1.8;
+      const s = 0.55 + rnd() * 1.1;
+      rock.position.set(x, -0.04 + rnd() * 0.12, z);
+      rock.scale.set(s * (0.9 + rnd() * 0.6), s * 0.6, s);
+      rock.rotation.set(rnd() * 3, rnd() * 3, rnd() * 3);
+      scene.add(rock);
+    }
+  }
+  const boats = [];
+  {
+    const hullMat = mat(0x222b32, 0.78, 0.15);
+    const cabinMat = mat(0xd9d6cd, 0.6, 0.1);
+    for (const [x, z, scale, rot, phase] of [
+      [-62, -82, 1.0, 0.5, 0.0],
+      [-88, -66, 1.35, -0.7, 1.7],
+      [-48, -104, 0.9, 1.1, 3.1],
+    ]) {
+      const g = new THREE.Group();
+      box(g, 3.4, 0.42, 1.15, hullMat, 0, 0.2, 0);
+      box(g, 1.15, 0.55, 0.75, cabinMat, -0.35, 0.66, 0);
+      box(g, 0.06, 1.8, 0.06, hullMat, 0.5, 1.1, 0);
+      const lamp = makeGlowSprite(0xfff0c0, 1.5, 1.5, 0.85);
+      lamp.position.set(0.5, 2.02, 0);
+      g.add(lamp);
+      g.position.set(x, 0.04, z);
+      g.rotation.y = rot;
+      g.scale.setScalar(scale);
+      scene.add(g);
+      boats.push({ group: g, baseY: 0.04, phase });
+    }
+  }
 
   /* ---------- Road, shoulders, curbs, markings ---------- */
   const roadMat = new THREE.MeshStandardMaterial({
@@ -566,6 +659,54 @@ export function createActualScene({ canvas, chipsEl, hero, onReady, onContextLos
     for (const x of [-8.42, 8.42]) {
       const edge = plane(scene, 0.13, ROAD_LEN, edgeMat, x, 0.02, ROAD_Z);
       edge.renderOrder = 1;
+    }
+
+    // Pedestrian crossing near the promenade
+    const stripeGeo = new THREE.PlaneGeometry(0.62, 2.5);
+    stripeGeo.rotateX(-Math.PI / 2);
+    const stripeMat = new THREE.MeshBasicMaterial({
+      color: 0xe8ebe5,
+      transparent: true,
+      opacity: 0.58,
+      depthWrite: false,
+    });
+    const stripeCount = Math.floor(16.4 / 1.12);
+    const crosswalk = new THREE.InstancedMesh(stripeGeo, stripeMat, stripeCount);
+    for (let i = 0; i < stripeCount; i++) {
+      dummy.position.set(-8.2 + i * 1.12, 0.022, 15.5);
+      dummy.rotation.set(0, 0, 0);
+      dummy.scale.set(1, 1, 1);
+      dummy.updateMatrix();
+      crosswalk.setMatrixAt(i, dummy.matrix);
+    }
+    crosswalk.instanceMatrix.needsUpdate = true;
+    scene.add(crosswalk);
+
+    // Direction arrows painted on the lanes
+    const arrowShape = new THREE.Shape();
+    const pts = [
+      [-0.12, 0], [0.12, 0], [0.12, 2.0], [0.42, 2.0],
+      [0, 3.3], [-0.42, 2.0], [-0.12, 2.0],
+    ];
+    pts.forEach(([px, py], i) => (i ? arrowShape.lineTo(px, py) : arrowShape.moveTo(px, py)));
+    arrowShape.closePath();
+    const arrowGeo = new THREE.ShapeGeometry(arrowShape);
+    arrowGeo.rotateX(-Math.PI / 2);
+    const arrowMat = new THREE.MeshBasicMaterial({
+      color: 0xe4e7e0,
+      transparent: true,
+      opacity: 0.46,
+      depthWrite: false,
+    });
+    for (const [x, z, flip] of [
+      [-4.55, 5.5, false], [-1.95, 5.5, false],
+      [4.55, -13, true], [1.95, -13, true],
+    ]) {
+      const arrow = new THREE.Mesh(arrowGeo, arrowMat);
+      arrow.position.set(x, 0.024, z);
+      arrow.rotation.y = flip ? Math.PI : 0;
+      arrow.renderOrder = 1;
+      scene.add(arrow);
     }
   }
 
@@ -749,6 +890,60 @@ export function createActualScene({ canvas, chipsEl, hero, onReady, onContextLos
     : [[-11.15, 9, 0.94], [-11.1, -5, 1.05], [-11.2, -19, 1.0], [-11.15, -33, 0.96]];
   leftPalms.forEach(([x, z, s], i) => addPalm(x, z, s, -0.02, i * 2.1 + 0.6));
 
+  /* ---------- Promenade furniture, bollards and street signs ---------- */
+  {
+    const woodMat = mat(0x4a382a, 0.82, 0.05);
+    const metalMat = mat(0x252d33, 0.6, 0.4);
+    function addBench(x, z, ry) {
+      const g = new THREE.Group();
+      box(g, 0.52, 0.08, 1.9, woodMat, 0, 0.55, 0);
+      box(g, 0.08, 0.52, 1.9, woodMat, 0.28, 0.85, 0);
+      for (const sz of [-0.72, 0.72]) {
+        box(g, 0.42, 0.48, 0.08, metalMat, 0, 0.29, sz);
+      }
+      if (useShadows) {
+        g.traverse((c) => {
+          if (c.isMesh) c.castShadow = true;
+        });
+      }
+      g.position.set(x, 0.14, z);
+      g.rotation.y = ry;
+      scene.add(g);
+    }
+    for (const z of [1.5, -14, -30, -46]) addBench(11.9, z, 0);
+    if (isMobile) addBench(-10.0, -5, Math.PI);
+
+    // Bollards along the right curb
+    const bollardGeo = new THREE.CylinderGeometry(0.06, 0.075, 0.72, 8);
+    const bollardMat = mat(0x20282e, 0.5, 0.5);
+    const bollardCount = 18;
+    const bollards = new THREE.InstancedMesh(bollardGeo, bollardMat, bollardCount);
+    const bm = new THREE.Object3D();
+    for (let i = 0; i < bollardCount; i++) {
+      bm.position.set(9.7, 0.42, 14 - i * 4.2);
+      bm.updateMatrix();
+      bollards.setMatrixAt(i, bm.matrix);
+    }
+    bollards.instanceMatrix.needsUpdate = true;
+    scene.add(bollards);
+
+    // Street sign posts with simple blue panels
+    const signBlue = new THREE.MeshStandardMaterial({
+      color: 0x1f5fa8,
+      roughness: 0.45,
+      metalness: 0.2,
+      envMapIntensity: 0.8,
+    });
+    function addSign(x, z, h) {
+      box(scene, 0.07, h, 0.07, metalMat, x, h / 2 + 0.15, z);
+      box(scene, 0.78, 0.28, 0.05, signBlue, x, h - 0.35, z + 0.04);
+      box(scene, 0.5, 0.06, 0.06, metalMat, x, h - 0.35, z + 0.02);
+    }
+    addSign(10.15, -10.5, 2.6);
+    addSign(10.15, 4.0, 2.6);
+    if (isMobile) addSign(-9.75, -22, 2.4);
+  }
+
   /* ---------- Virtual gate ---------- */
   const gateGroup = new THREE.Group();
   scene.add(gateGroup);
@@ -871,7 +1066,7 @@ export function createActualScene({ canvas, chipsEl, hero, onReady, onContextLos
         if (kept[className] < mobileLimits[className]) kept[className] += 1;
         else hidden = true;
       }
-      const { group, top, length, width, wheels, brakeMat } = createVehicle(
+      const { group, top, length, width, wheels, brakeMat, indicators } = createVehicle(
         className,
         PALETTE[colorName] ?? PALETTE.white,
         {
@@ -888,8 +1083,12 @@ export function createActualScene({ canvas, chipsEl, hero, onReady, onContextLos
         className,
         colorName,
         gate: lane.gate,
+        laneIndex,
         laneX: lane.x,
         dir: lane.dir,
+        indicators,
+        laneChange: null,
+        changeCooldown: 6 + rnd() * 9,
         baseSpeed: lane.speed + (i % 2 ? 0.55 : -0.35),
         speed: lane.speed + (i % 2 ? 0.55 : -0.35),
         z: startZ,
@@ -990,8 +1189,88 @@ export function createActualScene({ canvas, chipsEl, hero, onReady, onContextLos
     gateFlashes[vehicle.gate] = simTime;
     vehicle.status = "cross";
     vehicle.statusUntil = simTime + 1.0;
-    spawnPulse(vehicle.laneX);
+    spawnPulse(vehicle.mesh.position.x);
     updateHud();
+  }
+
+  function setIndicators(vehicle, side, on) {
+    const ind = vehicle.indicators;
+    if (!ind) return;
+    for (const m of ind.pos) m.visible = on && side > 0;
+    for (const m of ind.neg) m.visible = on && side < 0;
+    const blink = Math.floor(simTime * 3.2) % 2 === 0;
+    ind.posMat.color.setHex(on && side > 0 && blink ? 0xffd060 : 0x704a12);
+    ind.negMat.color.setHex(on && side < 0 && blink ? 0xffd060 : 0x704a12);
+  }
+
+  function tryStartLaneChange(vehicle) {
+    if (vehicle.laneChange) return;
+    if (Math.abs(vehicle.z - GATE_Z) < 13 || vehicle.speed < 3) {
+      vehicle.changeCooldown = 2;
+      return;
+    }
+    const candidates = [vehicle.laneIndex - 1, vehicle.laneIndex + 1].filter((idx) => {
+      const lane = LANE_DEFS[idx];
+      return lane && lane.gate === vehicle.gate && lane.dir === vehicle.dir;
+    });
+    if (!candidates.length) {
+      vehicle.changeCooldown = 6;
+      return;
+    }
+    const targetIndex = candidates[Math.floor(rnd() * candidates.length)];
+    const targetLane = LANE_DEFS[targetIndex];
+    let clear = true;
+    for (const other of vehicles) {
+      if (
+        other === vehicle ||
+        other.hidden ||
+        other.gate !== vehicle.gate ||
+        other.dir !== vehicle.dir ||
+        other.laneIndex !== targetIndex
+      ) {
+        continue;
+      }
+      const dz = (other.z - vehicle.z) * vehicle.dir;
+      if (Math.abs(dz) < 10 + (other.length + vehicle.length) / 2) {
+        clear = false;
+        break;
+      }
+    }
+    if (!clear) {
+      vehicle.changeCooldown = 2.5 + rnd() * 3.5;
+      return;
+    }
+    vehicle.laneChange = {
+      fromX: vehicle.mesh.position.x,
+      toX: targetLane.x,
+      t: 0,
+      duration: 2.2 + rnd() * 0.9,
+      targetIndex,
+    };
+    vehicle.laneIndex = targetIndex;
+    vehicle.laneX = targetLane.x;
+    vehicle.changeCooldown = 10 + rnd() * 10;
+  }
+
+  function stepLaneChange(vehicle, dt) {
+    const change = vehicle.laneChange;
+    if (!change) {
+      if (vehicle.indicators) setIndicators(vehicle, 0, false);
+      return;
+    }
+    change.t = Math.min(1, change.t + dt / change.duration);
+    const ease = change.t * change.t * (3 - 2 * change.t);
+    const x = change.fromX + (change.toX - change.fromX) * ease;
+    vehicle.mesh.position.x = x;
+    const side = (change.toX >= change.fromX ? 1 : -1) * (vehicle.dir === 1 ? 1 : -1);
+    vehicle.mesh.rotation.z = Math.sin(Math.PI * change.t) * 0.045 * side;
+    setIndicators(vehicle, side, true);
+    if (change.t >= 1) {
+      vehicle.mesh.position.x = change.toX;
+      vehicle.mesh.rotation.z = 0;
+      vehicle.laneChange = null;
+      if (vehicle.indicators) setIndicators(vehicle, 0, false);
+    }
   }
 
   function adjustSpeed(vehicle, dt) {
@@ -1030,6 +1309,9 @@ export function createActualScene({ canvas, chipsEl, hero, onReady, onContextLos
       const braking = vehicle.speed < vehicle.baseSpeed - 0.6 || vehicle.status === "cross";
       vehicle.brakeMat.color.setHex(braking ? 0xff6a58 : 0xc92a22);
     }
+    if (vehicle.changeCooldown > 0) vehicle.changeCooldown -= dt;
+    if (!vehicle.laneChange && vehicle.changeCooldown <= 0) tryStartLaneChange(vehicle);
+    stepLaneChange(vehicle, dt);
     if (!wrapped) {
       const crossed =
         vehicle.dir === -1 ? oldZ > GATE_Z && z <= GATE_Z : oldZ < GATE_Z && z >= GATE_Z;
@@ -1120,7 +1402,7 @@ export function createActualScene({ canvas, chipsEl, hero, onReady, onContextLos
     for (const chip of chips) {
       const vehicle = chip.vehicle;
       if (vehicle.hidden) continue;
-      projected.set(vehicle.laneX, vehicle.top + 0.3, vehicle.z).project(camera);
+      projected.set(vehicle.mesh.position.x, vehicle.top + 0.3, vehicle.z).project(camera);
       if (projected.z < -1 || projected.z > 1) continue;
       if (projected.x < -1.05 || projected.x > 1.05 || projected.y < -1.06 || projected.y > 1.06) continue;
       const half = chip.half;
@@ -1282,15 +1564,13 @@ export function createActualScene({ canvas, chipsEl, hero, onReady, onContextLos
         palm.crown.rotation.z = Math.sin(simTime * 1.15 + palm.phase) * 0.045;
         palm.crown.rotation.x = Math.sin(simTime * 0.85 + palm.phase * 1.6) * 0.03;
       }
-      // Sea shimmer: scroll the water normal/glitter layers and breathe opacity
-      waterTex.offset.y = (waterTex.offset.y + delta * 0.011) % 1;
-      waterTex.offset.x = Math.sin(simTime * 0.12) * 0.02;
-      waterNormal.offset.y = (waterNormal.offset.y - delta * 0.022) % 1;
-      waterNormal.offset.x = Math.sin(simTime * 0.09) * 0.015;
-      glitterTex.offset.y = (glitterTex.offset.y - delta * 0.017) % 1;
-      glitterMat.opacity = 0.42 + Math.sin(simTime * 0.9) * 0.15;
-      corridorTex.offset.y = (corridorTex.offset.y - delta * 0.022) % 1;
-      corridorMat.opacity = 0.62 + Math.sin(simTime * 0.7 + 1.2) * 0.14;
+      // Sea shader time + breathing shoreline foam and bobbing boats
+      waterUniforms.uTime.value = simTime;
+      foamMat.opacity = 0.32 + Math.sin(simTime * 0.8) * 0.12;
+      for (const boat of boats) {
+        boat.group.position.y = boat.baseY + Math.sin(simTime * 0.7 + boat.phase) * 0.045;
+        boat.group.rotation.z = Math.sin(simTime * 0.55 + boat.phase) * 0.035;
+      }
 
       // Camera parallax + slow breathing drift
       pointer.x += (pointer.tx - pointer.x) * 0.05;

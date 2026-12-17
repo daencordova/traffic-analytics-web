@@ -1,7 +1,7 @@
 {
   "name": "Traffic Analytics",
   "short_name": "Traffic Analytics",
-  "description": "Visión artificial en CPU para convertir video de tráfico en datos útiles: conteo, clasificación, velocidad y flujo.",
+  "description": "Visión artificial en CPU que convierte video de tráfico en conteo, velocidades y flujo. 100 % local y sin nube ni GPU.",
   "lang": "es-VE",
   "start_url": "./",
   "scope": "./",

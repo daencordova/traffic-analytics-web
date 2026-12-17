@@ -61,6 +61,44 @@ let canRender = false;
 let inView = true;
 let pageVisible = !document.hidden;
 let booted = false;
+let leaving = null;
+let leaveTimer = 0;
+let conceptPreloaded = false;
+
+function preloadConcept() {
+  if (conceptPreloaded || !canRender) return;
+  conceptPreloaded = true;
+  import("./scene-concept.js").catch(() => {
+    conceptPreloaded = false;
+  });
+}
+
+function scheduleIdle(fn) {
+  if ("requestIdleCallback" in window) window.requestIdleCallback(fn, { timeout: 2800 });
+  else setTimeout(fn, 1800);
+}
+
+function syncUrl(mode) {
+  try {
+    const url = new URL(window.location.href);
+    if (mode === "concept") url.searchParams.set("scene", "concept");
+    else url.searchParams.delete("scene");
+    if (url.href !== window.location.href) {
+      window.history.replaceState(null, "", url);
+    }
+  } catch {
+    /* history API unavailable */
+  }
+}
+
+function finishLeaving() {
+  const prev = leaving;
+  leaving = null;
+  clearTimeout(leaveTimer);
+  leaveTimer = 0;
+  if (prev === "concept") discard("concept");
+  syncUi();
+}
 
 function hasWebGL() {
   try {
@@ -123,8 +161,14 @@ function syncUi() {
     const wrap = wraps[name];
     if (!wrap) continue;
     const active = name === mode;
-    wrap.hidden = !active;
+    const isLeaving = !active && name === leaving;
+    wrap.hidden = !(active || isLeaving);
     wrap.classList.toggle("is-active", active);
+    wrap.classList.toggle("is-leaving", isLeaving);
+    // concept sits after actual in the DOM: entering concept needs an
+    // opacity fade on top, while leaving concept fades out over actual.
+    wrap.classList.toggle("enter-top", active && name === "concept" && leaving === "actual");
+    wrap.classList.toggle("leave-top", isLeaving && name === "concept");
     wrap.setAttribute("aria-hidden", String(!active));
     syncControls(name);
   }
@@ -206,7 +250,7 @@ function discard(mode) {
   }
   const wrap = wraps[mode];
   if (wrap) {
-    wrap.classList.remove("is-ready");
+    wrap.classList.remove("is-ready", "is-leaving", "leave-top", "enter-top");
   }
   wrap?.querySelector(".scene-chips")?.replaceChildren();
 }
@@ -218,12 +262,23 @@ function applyMode(next) {
   }
   const previous = state.mode;
   controllers[previous]?.setActive(false);
-  if (previous === "concept") discard("concept");
+  // If a previous crossfade was still running, finish it immediately.
+  if (leaving) {
+    const stale = leaving;
+    leaving = null;
+    clearTimeout(leaveTimer);
+    leaveTimer = 0;
+    if (stale === "concept" && stale !== previous) discard("concept");
+  }
+  leaving = previous;
+  clearTimeout(leaveTimer);
+  leaveTimer = setTimeout(finishLeaving, reducedMotionQuery.matches ? 0 : 500);
   state.mode = next;
+  syncUrl(next);
   if (announcer) {
     announcer.textContent =
       next === "concept"
-        ? "Escena conceptual seleccionada. Funciones no implementadas en el prototipo actual; datos y placas simulados."
+        ? "Escena conceptual seleccionada. Funciones aún no implementadas en el prototipo; datos y placas simulados."
         : "Escena actual seleccionada. Funcionalidad implementada; animación y datos simulados.";
   }
   syncUi();
@@ -268,12 +323,23 @@ function boot() {
   ensureController(state.mode).then(() => {
     syncUi();
     if (controllers[state.mode]) pushState(state.mode);
+    scheduleIdle(preloadConcept);
   });
 }
 
 /* ---------- Event wiring ---------- */
 modeButtons.forEach((btn) => {
   btn.addEventListener("click", () => applyMode(btn.dataset.mode));
+  if (btn.dataset.mode === "concept") {
+    btn.addEventListener("pointerenter", preloadConcept);
+    btn.addEventListener("focus", preloadConcept);
+  }
+});
+
+window.addEventListener("popstate", () => {
+  const requested =
+    new URLSearchParams(window.location.search).get("scene") === "concept" ? "concept" : "actual";
+  applyMode(requested);
 });
 
 document.querySelectorAll("[data-scene-controls]").forEach((group) => {

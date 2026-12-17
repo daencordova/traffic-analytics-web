@@ -4,7 +4,7 @@
 
    IMPORTANT: this scene shows features that are NOT implemented in the current
    prototype. All data, plates and events are simulated and the UI labels this
-   scene as "Conceptual · no implementado". Loaded on demand by scene.js. */
+   scene as "Conceptual · aún no implementado". Loaded on demand by scene.js. */
 
 import * as THREE from "./assets/vendor/three/three.module.min.js";
 import {
@@ -538,6 +538,38 @@ export function createConceptScene({ canvas, chipsEl, hero, onReady, onContextLo
     addBuilding(...def);
   }
 
+  // Storefront neon signs with soft bloom-like halos
+  {
+    const signBacking = new THREE.MeshStandardMaterial({
+      color: 0x10141c,
+      roughness: 0.6,
+      metalness: 0.3,
+    });
+    function addNeonSign(x, y, z, ry, w, h, color) {
+      const g = new THREE.Group();
+      const backing = new THREE.Mesh(new THREE.BoxGeometry(w + 0.14, h + 0.14, 0.09), signBacking);
+      g.add(backing);
+      const face = new THREE.Mesh(
+        new THREE.PlaneGeometry(w, h),
+        new THREE.MeshBasicMaterial({ color, toneMapped: false }),
+      );
+      face.position.z = 0.052;
+      g.add(face);
+      const glow = makeGlowSprite(color, w * 2.0, h * 3.2, 0.42);
+      glow.position.z = 0.22;
+      g.add(glow);
+      g.position.set(x, y, z);
+      g.rotation.y = ry;
+      scene.add(g);
+    }
+    addNeonSign(-7.9, BASE_Y + 2.8, -13.0, Math.PI / 2, 2.4, 0.55, 0xff5a7a);
+    addNeonSign(-18.0, BASE_Y + 3.1, -8.88, 0, 2.0, 0.5, 0x6fe8ff);
+    addNeonSign(13.5, BASE_Y + 2.85, -9.38, 0, 2.6, 0.55, 0x66ffd0);
+    addNeonSign(-8.88, BASE_Y + 2.9, 14.5, Math.PI / 2, 2.2, 0.55, 0xffc46b);
+    addNeonSign(25.88, BASE_Y + 2.9, 15.0, -Math.PI / 2, 2.2, 0.5, 0xff7fd0);
+    addNeonSign(25.88, BASE_Y + 2.75, -13.0, -Math.PI / 2, 2.0, 0.5, 0x7fa8ff);
+  }
+
   // Window instances with warm / cool / dark tones
   {
     const tones = [0xffc878, 0xe79a58, 0x86d6dc, 0x1b2536, 0xffd79a, 0xffb86a, 0x1b2536];
@@ -678,6 +710,35 @@ export function createConceptScene({ canvas, chipsEl, hero, onReady, onContextLo
   addSignalPole(-7.75, -5.85, 6.4, 3.6, 0);
   makeSignalHead("ns", -4.2, -5.85, true);
 
+  // Wet-road signal reflections (additive gradient streaks)
+  const streakTex = canvasTexture(64, 128, (ctx, w, h) => {
+    const g = ctx.createLinearGradient(0, 0, 0, h);
+    g.addColorStop(0, "rgba(255,255,255,0.85)");
+    g.addColorStop(0.45, "rgba(255,255,255,0.28)");
+    g.addColorStop(1, "rgba(255,255,255,0)");
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, w, h);
+  });
+  function makeSignalStreak(x, z, w, l) {
+    const material = new THREE.MeshBasicMaterial({
+      map: streakTex,
+      color: 0xff4438,
+      transparent: true,
+      opacity: 0.42,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      toneMapped: false,
+    });
+    const mesh = new THREE.Mesh(new THREE.PlaneGeometry(w, l), material);
+    mesh.rotation.x = -Math.PI / 2;
+    mesh.position.set(x, 0.062, z);
+    mesh.renderOrder = 2;
+    scene.add(mesh);
+    return material;
+  }
+  const streakEw = makeSignalStreak(3.4, 4.4, 1.4, 8.5);
+  const streakNs = makeSignalStreak(1.9, 4.0, 1.4, 8.5);
+
   let lastEw = "";
   let lastNs = "";
   function applySignal(kind, state) {
@@ -689,6 +750,8 @@ export function createConceptScene({ canvas, chipsEl, hero, onReady, onContextLo
         head.lenses[key].glow.visible = on;
       }
     }
+    const streak = kind === "ew" ? streakEw : streakNs;
+    streak.color.setHex(LENS[state].on);
   }
   function updateSignals(t) {
     const ew = ewSignal(t);
@@ -1014,7 +1077,7 @@ export function createConceptScene({ canvas, chipsEl, hero, onReady, onContextLo
     lastAnnounceMs = now;
     const message =
       type === "speed"
-        ? `Evento simulado: exceso de velocidad, placa SIM-217, ${detail} kilómetros por hora.`
+        ? `Evento simulado: exceso de velocidad, placa SIM-217, ${detail} km/h.`
         : type === "red"
           ? "Evento simulado: luz roja, placa SIM-301."
           : "Evento simulado: motociclista sin casco, placa SIM-482.";

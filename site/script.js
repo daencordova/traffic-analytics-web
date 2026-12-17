@@ -26,7 +26,7 @@
     link.setAttribute("target", "_blank");
     link.setAttribute("rel", "noopener");
     if (link.classList.contains("btn") && phoneLabel) {
-      link.setAttribute("aria-label", `Escríbenos por WhatsApp al ${phoneLabel}`);
+      link.setAttribute("aria-label", `Hablar con el equipo por WhatsApp al ${phoneLabel}`);
     }
   });
 

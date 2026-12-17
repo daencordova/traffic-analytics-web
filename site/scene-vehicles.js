@@ -167,6 +167,13 @@ function addWheel(parent, radius, width, x, z, wheels) {
   const hub = new THREE.Mesh(wheelHubGeo(radius, width), hubMat());
   hub.rotation.z = Math.PI / 2;
   pivot.add(hub);
+  // Alloy spokes so wheel rotation reads clearly on the move
+  for (const angle of [0, Math.PI / 3, (2 * Math.PI) / 3]) {
+    const spoke = new THREE.Mesh(unitBox, hubMat());
+    spoke.scale.set(width + 0.018, radius * 0.1, radius * 1.72);
+    spoke.rotation.x = angle;
+    pivot.add(spoke);
+  }
   pivot.userData.radius = radius;
   parent.add(pivot);
   wheels.push(pivot);
@@ -300,6 +307,34 @@ const CAR_VARIANTS = [
     wheelR: 0.36,
     wheelZ: 1.26,
   },
+  {
+    // Van / minibus
+    body: [
+      [-2.1, 0.4],
+      [-2.1, 1.12],
+      [-1.95, 1.22],
+      [-1.1, 1.26],
+      [1.25, 1.22],
+      [1.85, 1.05],
+      [2.1, 0.82],
+      [2.1, 0.46],
+      [1.94, 0.34],
+      [-1.88, 0.34],
+    ],
+    cabin: [
+      [-1.98, 1.2],
+      [-1.88, 1.84],
+      [-0.75, 1.9],
+      [0.62, 1.84],
+      [1.32, 1.2],
+    ],
+    roof: [1.75, 0.07, 1.5, 1.875, -0.58],
+    top: 1.94,
+    length: 4.2,
+    width: 1.9,
+    wheelR: 0.36,
+    wheelZ: 1.36,
+  },
 ];
 
 function createCar(colorHex, opts) {
@@ -328,9 +363,21 @@ function createCar(colorHex, opts) {
     }
   }
   // Lamps, plate and chrome strip
+  const indicatorMats = [];
+  const indicatorsPos = [];
+  const indicatorsNeg = [];
   for (const sx of [-0.54, 0.54]) {
     addBox(g, headLampMat, 0.34, 0.1, 0.07, sx, 0.74, variant.length / 2 + 0.02);
     addBox(g, tailMat, 0.36, 0.1, 0.07, sx, 0.82, -variant.length / 2 - 0.02);
+  }
+  for (const sx of [-1, 1]) {
+    const indMat = new THREE.MeshBasicMaterial({ color: 0xffb020, toneMapped: false });
+    indicatorMats.push(indMat);
+    for (const iz of [variant.length / 2 + 0.035, -variant.length / 2 - 0.035]) {
+      const ind = addBox(g, indMat, 0.14, 0.07, 0.05, sx * (variant.width / 2 - 0.12), 0.75, iz);
+      ind.visible = false;
+      (sx > 0 ? indicatorsPos : indicatorsNeg).push(ind);
+    }
   }
   addBox(g, chromeMat(), 0.72, 0.035, 0.03, 0, 0.62, -variant.length / 2 - 0.045);
   addBox(g, whiteMat(), 0.38, 0.11, 0.03, 0, 0.56, -variant.length / 2 - 0.04);
@@ -348,7 +395,15 @@ function createCar(colorHex, opts) {
     );
   }
   if (opts.blob) g.add(makeBlobShadow(2.5, 5.0));
-  return { group: g, top: variant.top, length: variant.length, width: variant.width, wheels, brakeMat: tailMat };
+  return {
+    group: g,
+    top: variant.top,
+    length: variant.length,
+    width: variant.width,
+    wheels,
+    brakeMat: tailMat,
+    indicators: { pos: indicatorsPos, neg: indicatorsNeg, posMat: indicatorMats[1], negMat: indicatorMats[0] },
+  };
 }
 
 function createMoto(colorHex, opts) {

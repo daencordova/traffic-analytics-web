@@ -51,7 +51,7 @@ def main(site_arg: str) -> int:
     for css_path in site.glob("*.css"):
         css = css_path.read_text(encoding="utf-8")
         for ref in CSS_URL_RE.findall(css):
-            if is_external(ref) or ref.startswith("#"):
+            if is_external(ref) or ref.startswith(("#", "%23")):
                 continue
             checked += 1
             target = (css_path.parent / clean_ref(ref)).resolve()

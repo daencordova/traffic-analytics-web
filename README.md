@@ -22,12 +22,12 @@ texturas, HDRIs ni modelos externos):
   environment map procedural, puerta virtual estilo `ops-demo` (línea de
   pintura, nodos, ticks de carril, flash y pulso al cruzar), cajas de
   seguimiento (corner ticks, ancla y estela coloreadas por velocidad), chips de
-  clase/velocidad/estado y un HUD fiel al renderer del core (`CAR MOTO BUS TRUCK
-  TOTAL`, filas `LEFT`/`RIGHT`, footer `FLOW`, `AVG SPEED`, `P85 SPEED`,
-  `CROSSINGS`).
+  clase/velocidad/estado y un HUD basado en el renderer del core
+  (`CARRO MOTO BUS CAMIÓN TOTAL`, filas `IZQ`/`DER`, footer `FLUJO`,
+  `VEL. MEDIA`, `P85`, `CRUCES`).
 - **Conceptual**: cruce urbano nocturno con semáforos, sombras, calzada
   húmeda, peatones y eventos simulados de exceso de velocidad, luz roja y
-  motociclista sin casco. Está etiquetada como `Conceptual · no implementado`.
+  motociclista sin casco. Está etiquetada como `Conceptual · aún no implementado`.
 
 Las animaciones son ilustrativas y los datos son simulados. El sitio muestra
 imágenes estáticas de respaldo cuando no hay WebGL o el usuario prefiere
