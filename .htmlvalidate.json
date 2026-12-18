@@ -7,6 +7,7 @@
     "long-title": "off",
     "no-trailing-whitespace": "off",
     "require-sri": "off",
-    "no-redundant-role": "off"
+    "no-redundant-role": "off",
+    "prefer-native-element": "off"
   }
 }

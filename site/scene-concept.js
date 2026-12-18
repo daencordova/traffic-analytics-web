@@ -14,9 +14,10 @@ import {
   makeGlowSprite,
   unitBox,
 } from "./scene-vehicles.js";
-import { createEnvMap, normalMapFromCanvas } from "./scene-env.js";
+import { createEnvMap, createSkyDome, normalMapFromCanvas } from "./scene-env.js";
 import { createTrackingOverlay } from "./scene-overlay.js";
 import { createSceneRuntime } from "./scene-runtime.js";
+import { createPostFX } from "./scene-postfx.js";
 
 export function createConceptScene({ canvas, chipsEl, hero, onReady, onContextLost }) {
   const params = new URLSearchParams(window.location.search);
@@ -162,7 +163,8 @@ export function createConceptScene({ canvas, chipsEl, hero, onReady, onContextLo
   }
 
   const scene = new THREE.Scene();
-  scene.background = makeSkyTexture();
+  const skyDome = createSkyDome("concept", 200);
+  scene.add(skyDome.mesh);
   scene.fog = new THREE.FogExp2(0x5a445c, 0.0068);
   const envMap = createEnvMap(renderer, "concept");
   scene.environment = envMap;
@@ -247,6 +249,12 @@ export function createConceptScene({ canvas, chipsEl, hero, onReady, onContextLo
   const overlay = trackingCanvas
     ? createTrackingOverlay({ canvas: trackingCanvas, sceneEl, camera })
     : null;
+  const postfx = createPostFX(renderer, {
+    enabled: true,
+    supports: () => window.innerWidth >= 1024,
+    bloom: 0.68,
+    threshold: 0.6,
+  });
 
   /* ---------- Lights ---------- */
   const hemi = new THREE.HemisphereLight(0x9fa8ff, 0x2b2438, 0.65);
@@ -922,7 +930,7 @@ export function createConceptScene({ canvas, chipsEl, hero, onReady, onContextLo
       {
         halos: true,
         haloScale: isMobile ? 0.84 : 1,
-        blob: !useShadows,
+        blob: true,
         shadow: useShadows,
         helmet: def.helmet !== false,
         riderColor: def.riderColor,
@@ -1535,6 +1543,7 @@ export function createConceptScene({ canvas, chipsEl, hero, onReady, onContextLo
       applyCamera(0);
     },
     tick: (delta) => {
+      skyDome.uniforms.uTime.value = simTime + delta;
       stepSim(delta);
       updateAlertMarkers();
       for (const palm of palms) {
@@ -1546,6 +1555,7 @@ export function createConceptScene({ canvas, chipsEl, hero, onReady, onContextLo
       const drift = captureMode ? 0 : Math.sin(simTime * 0.17) * 0.3;
       applyCamera(drift);
     },
+    render: (delta) => postfx.render(scene, camera, simTime, delta),
     afterFrame: (now) => {
       updateChips();
       updateOverlay();
@@ -1586,6 +1596,7 @@ export function createConceptScene({ canvas, chipsEl, hero, onReady, onContextLo
     destroy() {
       runtime.destroy();
       overlay?.destroy();
+      postfx.dispose();
       envMap.dispose?.();
       renderer.forceContextLoss?.();
       renderer.dispose();

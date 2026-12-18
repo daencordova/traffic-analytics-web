@@ -1,4 +1,4 @@
-<!doctype html>
+<!DOCTYPE html>
 <html lang="es-VE">
 <head>
   <meta charset="utf-8">
@@ -109,7 +109,7 @@
 
   <main id="contenido">
     <section class="hero" id="inicio" aria-label="Presentación de Traffic Analytics">
-      <div class="hero-stage">
+      <div class="hero-stage" tabindex="0" role="group" aria-label="Escena 3D ilustrativa. Pulsa Espacio para pausar o reanudar la animación.">
         <div class="hero-scene is-active" data-scene="actual">
           <img class="hero-fallback" data-scene-fallback src="assets/img/hero-3d-poster.webp" alt="Escena 3D ilustrativa de una avenida costera al atardecer con vehículos, cajas de seguimiento, una puerta virtual y un HUD de tráfico simulado; no es una grabación real.">
           <canvas class="hero-canvas" data-scene-canvas role="img" aria-label="Escena 3D ilustrativa de una avenida costera con vehículos clasificados, cajas de seguimiento, una puerta virtual y un HUD de tráfico simulado"></canvas>
@@ -144,7 +144,7 @@
           <p class="eyebrow">Prototipo funcional · Visión artificial en CPU</p>
           <h1>El tráfico, convertido en <span class="text-accent">datos útiles</span></h1>
           <p class="lead">Visión artificial que convierte video de cámaras de tráfico en conteo, velocidades y flujo. Detección y seguimiento de vehículos, 100 % local y sin nube ni GPU. Tecnología venezolana.</p>
-          <ul class="hero-tags" aria-label="Características principales">
+          <ul class="hero-tags">
             <li>Detección y seguimiento</li>
             <li>Velocidad y flujo</li>
             <li>Hecho en Venezuela</li>
@@ -228,7 +228,7 @@
               <dd data-concept-hud="events">0</dd>
             </div>
           </dl>
-          <ul class="concept-events" data-concept-events aria-label="Eventos simulados">
+          <ul class="concept-events" data-concept-events>
             <li><span class="event-tag speed">Exceso</span><span class="event-text">84 km/h · Placa SIM-217</span></li>
             <li><span class="event-tag red">Luz roja</span><span class="event-text">Placa SIM-301</span></li>
             <li><span class="event-tag helmet">Sin casco</span><span class="event-text">Placa SIM-482</span></li>
@@ -245,15 +245,17 @@
           <p class="scene-disclaimer disclaimer-actual">Animación 3D ilustrativa · no es una grabación real · HUD, cajas y datos simulados</p>
           <p class="scene-disclaimer disclaimer-concept">Escena conceptual · funciones no implementadas en el prototipo actual · datos y placas simulados</p>
           <div class="scene-controls" data-scene-controls data-controls="actual" role="group" aria-label="Controles de la escena actual" hidden>
-            <button type="button" class="scene-btn" data-control="labels" aria-pressed="true">Etiquetas</button>
-            <button type="button" class="scene-btn" data-control="boxes" aria-pressed="true">Cajas</button>
-            <button type="button" class="scene-btn" data-control="gate" aria-pressed="true">Puerta</button>
-            <button type="button" class="scene-btn" data-control="pause" aria-pressed="false">Pausar</button>
+            <span class="scene-paused-badge" data-paused-badge role="status" hidden>En pausa</span>
+            <button type="button" class="scene-btn" data-control="labels" aria-pressed="true" title="Mostrar u ocultar las etiquetas de vehículos">Etiquetas</button>
+            <button type="button" class="scene-btn" data-control="boxes" aria-pressed="true" title="Mostrar u ocultar las cajas de seguimiento, anclas y estelas">Cajas</button>
+            <button type="button" class="scene-btn" data-control="gate" aria-pressed="true" title="Mostrar u ocultar la puerta virtual">Puerta</button>
+            <button type="button" class="scene-btn" data-control="pause" aria-pressed="false" aria-keyshortcuts="Space" title="Pausar o reanudar la animación (Espacio sobre la escena)">Pausar</button>
           </div>
           <div class="scene-controls" data-scene-controls data-controls="concept" role="group" aria-label="Controles de la escena conceptual" hidden>
-            <button type="button" class="scene-btn" data-control="labels" aria-pressed="true">Etiquetas</button>
-            <button type="button" class="scene-btn" data-control="boxes" aria-pressed="true">Cajas</button>
-            <button type="button" class="scene-btn" data-control="pause" aria-pressed="false">Pausar</button>
+            <span class="scene-paused-badge" data-paused-badge role="status" hidden>En pausa</span>
+            <button type="button" class="scene-btn" data-control="labels" aria-pressed="true" title="Mostrar u ocultar las etiquetas de vehículos y peatones">Etiquetas</button>
+            <button type="button" class="scene-btn" data-control="boxes" aria-pressed="true" title="Mostrar u ocultar las cajas de seguimiento">Cajas</button>
+            <button type="button" class="scene-btn" data-control="pause" aria-pressed="false" aria-keyshortcuts="Space" title="Pausar o reanudar la animación (Espacio sobre la escena)">Pausar</button>
           </div>
         </div>
       </div>

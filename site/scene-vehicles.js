@@ -73,6 +73,45 @@ const blobMaterial = new THREE.MeshBasicMaterial({
   depthWrite: false,
   toneMapped: false,
 });
+
+function makeBeamTexture() {
+  const c = document.createElement("canvas");
+  c.width = 64;
+  c.height = 128;
+  const ctx = c.getContext("2d");
+  const g = ctx.createLinearGradient(0, 0, 0, 128);
+  g.addColorStop(0, "rgba(255,240,205,0.55)");
+  g.addColorStop(0.35, "rgba(255,235,195,0.22)");
+  g.addColorStop(1, "rgba(255,230,180,0)");
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, 64, 128);
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+let beamMaterial = null;
+let beamGeometry = null;
+function addHeadlightBeam(parent, width, length, zNear) {
+  if (!beamMaterial) {
+    beamMaterial = new THREE.MeshBasicMaterial({
+      map: makeBeamTexture(),
+      color: 0xffe4b4,
+      transparent: true,
+      opacity: 0.36,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      toneMapped: false,
+    });
+    beamGeometry = new THREE.PlaneGeometry(1, 1);
+    beamGeometry.rotateX(-Math.PI / 2);
+  }
+  const mesh = new THREE.Mesh(beamGeometry, beamMaterial);
+  mesh.scale.set(width, 1, length);
+  mesh.position.set(0, 0.045, zNear + length / 2);
+  mesh.renderOrder = 1;
+  parent.add(mesh);
+  return mesh;
+}
 export function makeBlobShadow(width, length) {
   const mesh = new THREE.Mesh(blobGeometry, blobMaterial);
   mesh.position.y = 0.03;
@@ -123,7 +162,7 @@ const glassMat = () =>
     }),
   );
 const whiteMat = () => stdMat("white", { color: 0xe3e8e8, roughness: 0.42, metalness: 0.25, envMapIntensity: 0.8 });
-const cargoMat = () => stdMat("cargo", { color: 0xcdd4d6, roughness: 0.62, metalness: 0.2, envMapIntensity: 0.7 });
+const cargoMat = () => stdMat("cargo", { color: 0x9fa8ab, roughness: 0.68, metalness: 0.18, envMapIntensity: 0.65 });
 const wheelMat = () => stdMat("wheel", { color: 0x0b0e11, roughness: 0.9, metalness: 0.05 });
 const hubMat = () => stdMat("hub", { color: 0x8b959c, roughness: 0.35, metalness: 0.8 });
 const suitMat = () => stdMat("suit", { color: 0x222c34, roughness: 0.85, metalness: 0.05 });
@@ -355,6 +394,9 @@ function createCar(colorHex, opts) {
   addBox(g, trim, variant.width + 0.03, 0.13, variant.length * 0.82, 0, 0.31, 0);
   for (const sx of [-1, 1]) {
     addBox(g, body, 0.16, 0.09, 0.22, sx * (variant.width / 2 + 0.08), 1.04, 0.62);
+    // B-pillar on the side glazing and chrome door handle
+    addBox(g, trim, 0.045, 0.44, 0.12, sx * (variant.width / 2 - 0.1), 1.22, -0.18);
+    addBox(g, chromeMat(), 0.035, 0.035, 0.2, sx * (variant.width / 2 + 0.005), 0.88, 0.15);
     addWheel(g, variant.wheelR, 0.24, sx * (variant.width / 2 - 0.02), variant.wheelZ, wheels);
     addWheel(g, variant.wheelR, 0.24, sx * (variant.width / 2 - 0.02), -variant.wheelZ, wheels);
     // dark wheel-arch flares
@@ -381,7 +423,9 @@ function createCar(colorHex, opts) {
   }
   addBox(g, chromeMat(), 0.72, 0.035, 0.03, 0, 0.62, -variant.length / 2 - 0.045);
   addBox(g, whiteMat(), 0.38, 0.11, 0.03, 0, 0.56, -variant.length / 2 - 0.04);
+  addBox(g, whiteMat(), 0.38, 0.11, 0.03, 0, 0.53, variant.length / 2 + 0.045);
   addBox(g, trim, 0.82, 0.1, 0.05, 0, 0.62, variant.length / 2 + 0.04);
+  if (opts.halos) addHeadlightBeam(g, variant.width * 1.35, 4.6, variant.length / 2 - 0.1);
   if (opts.halos) {
     addHalos(
       g,
@@ -455,6 +499,7 @@ function createMoto(colorHex, opts) {
   addBox(g, headLampMat, 0.14, 0.11, 0.05, 0, 0.82, 0.88);
   addBox(g, tailMat, 0.14, 0.09, 0.05, 0, 0.78, -0.82);
   if (opts.halos) {
+    addHeadlightBeam(g, 0.9, 3.0, 0.75);
     addHalos(
       g,
       [
@@ -520,6 +565,7 @@ function createBus(colorHex, opts) {
     addBox(g, trim, 0.08, 0.32, 0.16, sx * 1.24, 2.0, 3.02);
     addBox(g, trim, 0.22, 0.06, 0.06, sx * 1.14, 2.12, 3.02);
   }
+  if (opts.halos) addHeadlightBeam(g, 3.1, 6.0, 3.12);
   if (opts.halos) {
     addHalos(
       g,
@@ -601,6 +647,7 @@ function createTruck(colorHex, opts) {
     addBox(g, trim, 0.08, 0.34, 0.16, sx * 1.18, 2.05, 3.1);
     addBox(g, trim, 0.22, 0.06, 0.06, sx * 1.08, 2.17, 3.1);
   }
+  if (opts.halos) addHeadlightBeam(g, 3.2, 6.4, 3.2);
   if (opts.halos) {
     addHalos(
       g,

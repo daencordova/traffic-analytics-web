@@ -153,6 +153,8 @@ function syncControls(mode) {
       btn.setAttribute("aria-pressed", String(state.gate));
     }
   });
+  const pausedBadge = group.querySelector("[data-paused-badge]");
+  if (pausedBadge) pausedBadge.hidden = !state.paused[mode];
 }
 
 function syncUi() {
@@ -341,6 +343,18 @@ window.addEventListener("popstate", () => {
     new URLSearchParams(window.location.search).get("scene") === "concept" ? "concept" : "actual";
   applyMode(requested);
 });
+
+if (stage) {
+  stage.addEventListener("keydown", (event) => {
+    if (event.key !== " " && event.code !== "Space") return;
+    if (event.target.closest("button, a, input, textarea, select")) return;
+    event.preventDefault();
+    const mode = state.mode;
+    state.paused[mode] = !state.paused[mode];
+    pushState(mode);
+    syncUi();
+  });
+}
 
 document.querySelectorAll("[data-scene-controls]").forEach((group) => {
   group.addEventListener("click", (event) => {

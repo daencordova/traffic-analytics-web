@@ -12,3 +12,8 @@ Desktop.ini
 # Temporales
 *.log
 .cache/
+
+# Tooling / CI
+node_modules/
+_site/
+.lighthouseci/

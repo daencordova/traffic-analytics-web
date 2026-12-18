@@ -4,9 +4,10 @@
 
 import * as THREE from "./assets/vendor/three/three.module.min.js";
 import { PALETTE, createVehicle, createPalm, makeGlowSprite, unitBox } from "./scene-vehicles.js";
-import { createEnvMap, normalMapFromCanvas } from "./scene-env.js";
+import { createEnvMap, createSkyDome, normalMapFromCanvas } from "./scene-env.js";
 import { createTrackingOverlay } from "./scene-overlay.js";
 import { createSceneRuntime } from "./scene-runtime.js";
+import { createPostFX } from "./scene-postfx.js";
 import { compactHudCount, percentile } from "./scene-theme.js";
 
 export function createActualScene({ canvas, chipsEl, hero, onReady, onContextLost }) {
@@ -60,9 +61,10 @@ export function createActualScene({ canvas, chipsEl, hero, onReady, onContextLos
   /* ---------- Sky, water and ground textures ---------- */
   function makeSkyTexture() {
     const c = document.createElement("canvas");
-    c.width = 1024;
-    c.height = 512;
+    c.width = 2048;
+    c.height = 1024;
     const ctx = c.getContext("2d");
+    ctx.scale(2, 2);
     const grad = ctx.createLinearGradient(0, 0, 0, 512);
     grad.addColorStop(0, "#061423");
     grad.addColorStop(0.1, "#0c263c");
@@ -143,9 +145,9 @@ export function createActualScene({ canvas, chipsEl, hero, onReady, onContextLos
     return tex;
   }
 
-  const skyTex = makeSkyTexture();
   const scene = new THREE.Scene();
-  scene.background = skyTex;
+  const skyDome = createSkyDome("actual", 210);
+  scene.add(skyDome.mesh);
   scene.fog = new THREE.FogExp2(0x6a5a66, 0.0068);
   const envMap = createEnvMap(renderer, "actual");
   scene.environment = envMap;
@@ -210,24 +212,39 @@ export function createActualScene({ canvas, chipsEl, hero, onReady, onContextLos
   asphaltRough.colorSpace = THREE.NoColorSpace;
 
   const sidewalkTex = canvasTexture(
-    128,
-    128,
+    256,
+    256,
     (ctx, w, h) => {
       ctx.fillStyle = "#6d7473";
       ctx.fillRect(0, 0, w, h);
-      for (let i = 0; i < 320; i++) {
-        ctx.fillStyle = rnd() > 0.5 ? "rgba(255,255,255,0.05)" : "rgba(0,0,0,0.08)";
-        ctx.fillRect(rnd() * w, rnd() * h, 1.5, 1.5);
+      for (let i = 0; i < 1500; i++) {
+        ctx.fillStyle = rnd() > 0.5 ? "rgba(255,255,255,0.05)" : "rgba(0,0,0,0.09)";
+        const s = 1 + rnd() * 2;
+        ctx.fillRect(rnd() * w, rnd() * h, s, s);
       }
-      ctx.strokeStyle = "rgba(20,26,30,0.4)";
+      // Large damp/dirty patches
+      for (let i = 0; i < 10; i++) {
+        ctx.fillStyle = `rgba(30,36,38,${0.05 + rnd() * 0.08})`;
+        ctx.beginPath();
+        ctx.ellipse(rnd() * w, rnd() * h, 12 + rnd() * 34, 8 + rnd() * 22, rnd() * 3, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.strokeStyle = "rgba(20,26,30,0.42)";
       ctx.lineWidth = 2;
-      ctx.strokeRect(1, 1, w - 2, h - 2);
-      ctx.beginPath();
-      ctx.moveTo(w / 2, 0);
-      ctx.lineTo(w / 2, h);
-      ctx.stroke();
+      for (let gx = 0; gx <= 2; gx++) {
+        ctx.beginPath();
+        ctx.moveTo((w / 2) * gx, 0);
+        ctx.lineTo((w / 2) * gx, h);
+        ctx.stroke();
+      }
+      for (let gy = 0; gy <= 2; gy++) {
+        ctx.beginPath();
+        ctx.moveTo(0, (h / 2) * gy);
+        ctx.lineTo(w, (h / 2) * gy);
+        ctx.stroke();
+      }
     },
-    [1, 38],
+    [1, 24],
   );
 
   const waterTex = canvasTexture(
@@ -292,6 +309,12 @@ export function createActualScene({ canvas, chipsEl, hero, onReady, onContextLos
   const overlay = trackingCanvas
     ? createTrackingOverlay({ canvas: trackingCanvas, sceneEl, camera })
     : null;
+  const postfx = createPostFX(renderer, {
+    enabled: true,
+    supports: () => window.innerWidth >= 1024,
+    bloom: 0.5,
+    threshold: 0.7,
+  });
 
   /* ---------- Lights ---------- */
   const hemi = new THREE.HemisphereLight(0xffd2ac, 0x223844, 0.95);
@@ -501,6 +524,14 @@ export function createActualScene({ canvas, chipsEl, hero, onReady, onContextLos
   });
   const foam = plane(scene, 0.55, 200, foamMat, SEA_X - 0.25, -0.055, -48);
   foam.renderOrder = 3;
+  const foamMat2 = new THREE.MeshBasicMaterial({
+    color: 0xe8f1ee,
+    transparent: true,
+    opacity: 0.2,
+    depthWrite: false,
+  });
+  const foam2 = plane(scene, 0.32, 196, foamMat2, SEA_X - 1.15, -0.055, -48);
+  foam2.renderOrder = 3;
 
   // Beach: dry sand + darker wet strip
   const beach = plane(scene, 8.0, 190, mat(0x9c8463, 0.94, 0.0), SEA_X + 4.0, -0.03, -42);
@@ -589,8 +620,36 @@ export function createActualScene({ canvas, chipsEl, hero, onReady, onContextLos
     metalness: 0.08,
     envMapIntensity: 0.95,
   });
-  const road = plane(scene, 17.4, ROAD_LEN, roadMat, 0, 0, ROAD_Z);
+  const road = plane(scene, 14.4, ROAD_LEN, roadMat, 0, 0, ROAD_Z);
   road.receiveShadow = true;
+  // Glossy damp patches catching the sunset reflections
+  {
+    const puddleGeo = new THREE.CircleGeometry(1, 20);
+    const puddleMat = new THREE.MeshStandardMaterial({
+      color: 0x0b1620,
+      roughness: 0.06,
+      metalness: 0.55,
+      envMapIntensity: 1.7,
+      transparent: true,
+      opacity: 0.38,
+      depthWrite: false,
+    });
+    for (const [x, z, sx, sz, rot] of [
+      [-3.9, 9.0, 1.9, 0.65, 0.25],
+      [2.9, -12.0, 1.35, 0.5, -0.35],
+      [4.6, 2.0, 1.05, 0.45, 0.45],
+      [-1.6, -26.0, 1.5, 0.5, 0.1],
+      [5.3, 20.0, 1.15, 0.5, -0.1],
+      [-5.0, -40.0, 1.7, 0.55, 0.3],
+    ]) {
+      const puddle = new THREE.Mesh(puddleGeo, puddleMat);
+      puddle.rotation.x = -Math.PI / 2;
+      puddle.rotation.z = rot;
+      puddle.position.set(x, 0.017, z);
+      puddle.scale.set(sx, sz, 1);
+      scene.add(puddle);
+    }
+  }
 
   // Concrete shoulders / promenades
   const promenadeMat = new THREE.MeshStandardMaterial({
@@ -600,20 +659,20 @@ export function createActualScene({ canvas, chipsEl, hero, onReady, onContextLos
     metalness: 0.04,
     envMapIntensity: 0.55,
   });
-  const rightSidewalk = box(scene, 2.7, 0.16, ROAD_LEN, promenadeMat, 11.15, 0.06, ROAD_Z);
+  const rightSidewalk = box(scene, 3.0, 0.16, ROAD_LEN, promenadeMat, 9.75, 0.06, ROAD_Z);
   rightSidewalk.receiveShadow = true;
   rightSidewalk.castShadow = false;
-  const leftPromenade = plane(scene, 1.15, ROAD_LEN, promenadeMat, -9.28, 0.012, ROAD_Z);
+  const leftPromenade = plane(scene, 1.2, ROAD_LEN, promenadeMat, -7.85, 0.012, ROAD_Z);
   leftPromenade.receiveShadow = true;
   // Right-side grass/border strip
-  const rightLawn = plane(scene, 70, ROAD_LEN + 20, mat(0x1f352b, 0.98, 0.0), 47.6, -0.02, ROAD_Z);
+  const rightLawn = plane(scene, 68, ROAD_LEN + 20, mat(0x1f352b, 0.98, 0.0), 45.5, -0.02, ROAD_Z);
   rightLawn.receiveShadow = true;
 
   // Curbs
   const curbMat = mat(0x7f8687, 0.86, 0.05);
-  const curbR = box(scene, 0.2, 0.22, ROAD_LEN, curbMat, 9.82, 0.09, ROAD_Z);
+  const curbR = box(scene, 0.2, 0.22, ROAD_LEN, curbMat, 8.15, 0.09, ROAD_Z);
   curbR.receiveShadow = true;
-  const curbL = box(scene, 0.16, 0.14, ROAD_LEN, curbMat, -8.78, 0.05, ROAD_Z);
+  const curbL = box(scene, 0.16, 0.14, ROAD_LEN, curbMat, -7.15, 0.05, ROAD_Z);
   curbL.receiveShadow = true;
 
   // Median: concrete barrier + hedge
@@ -634,7 +693,7 @@ export function createActualScene({ canvas, chipsEl, hero, onReady, onContextLos
       opacity: 0.82,
       depthWrite: false,
     });
-    const lineXs = [-5.85, -3.25, 3.25, 5.85];
+    const lineXs = [-3.55, 3.55];
     const zs = [];
     for (let z = Z_FAR - 8; z <= Z_NEAR + 12; z += 5.2) zs.push(z);
     const dashes = new THREE.InstancedMesh(dashGeo, dashMat, lineXs.length * zs.length);
@@ -656,7 +715,7 @@ export function createActualScene({ canvas, chipsEl, hero, onReady, onContextLos
       opacity: 0.56,
       depthWrite: false,
     });
-    for (const x of [-8.42, 8.42]) {
+    for (const x of [-6.62, 6.62]) {
       const edge = plane(scene, 0.13, ROAD_LEN, edgeMat, x, 0.02, ROAD_Z);
       edge.renderOrder = 1;
     }
@@ -670,10 +729,10 @@ export function createActualScene({ canvas, chipsEl, hero, onReady, onContextLos
       opacity: 0.58,
       depthWrite: false,
     });
-    const stripeCount = Math.floor(16.4 / 1.12);
+    const stripeCount = 12;
     const crosswalk = new THREE.InstancedMesh(stripeGeo, stripeMat, stripeCount);
     for (let i = 0; i < stripeCount; i++) {
-      dummy.position.set(-8.2 + i * 1.12, 0.022, 15.5);
+      dummy.position.set(-6.05 + i * 1.1, 0.022, 15.5);
       dummy.rotation.set(0, 0, 0);
       dummy.scale.set(1, 1, 1);
       dummy.updateMatrix();
@@ -699,8 +758,8 @@ export function createActualScene({ canvas, chipsEl, hero, onReady, onContextLos
       depthWrite: false,
     });
     for (const [x, z, flip] of [
-      [-4.55, 5.5, false], [-1.95, 5.5, false],
-      [4.55, -13, true], [1.95, -13, true],
+      [-5.2, 5.5, true], [-1.9, 5.5, true],
+      [5.2, -13, false], [1.9, -13, false],
     ]) {
       const arrow = new THREE.Mesh(arrowGeo, arrowMat);
       arrow.position.set(x, 0.024, z);
@@ -711,11 +770,52 @@ export function createActualScene({ canvas, chipsEl, hero, onReady, onContextLos
   }
 
   /* ---------- Buildings along the right side ---------- */
+  const facadeTexBase = canvasTexture(
+    256,
+    256,
+    (ctx, w, h) => {
+      ctx.fillStyle = "#d9d9d9";
+      ctx.fillRect(0, 0, w, h);
+      for (let i = 0; i < 2600; i++) {
+        ctx.fillStyle = rnd() > 0.5 ? "rgba(255,255,255,0.06)" : "rgba(0,0,0,0.06)";
+        const s = 1 + rnd() * 2;
+        ctx.fillRect(rnd() * w, rnd() * h, s, s);
+      }
+      // Horizontal floor joints
+      for (let y = 0; y < h; y += 42) {
+        ctx.fillStyle = "rgba(0,0,0,0.2)";
+        ctx.fillRect(0, y, w, 2);
+        ctx.fillStyle = "rgba(255,255,255,0.12)";
+        ctx.fillRect(0, y + 2, w, 1);
+      }
+      // Vertical panel seams
+      ctx.fillStyle = "rgba(0,0,0,0.09)";
+      for (let x = 0; x < w; x += 64) ctx.fillRect(x, 0, 1, h);
+      // Rain/damp streaks and plaster stains
+      for (let i = 0; i < 16; i++) {
+        const x = rnd() * w;
+        const len = 30 + rnd() * 110;
+        const g = ctx.createLinearGradient(0, 0, 0, len);
+        g.addColorStop(0, `rgba(20,24,26,${0.1 + rnd() * 0.12})`);
+        g.addColorStop(1, "rgba(20,24,26,0)");
+        ctx.fillStyle = g;
+        ctx.fillRect(x, 0, 3 + rnd() * 8, len);
+      }
+      for (let i = 0; i < 9; i++) {
+        ctx.fillStyle = `rgba(30,32,30,${0.05 + rnd() * 0.08})`;
+        ctx.beginPath();
+        ctx.ellipse(rnd() * w, rnd() * h, 12 + rnd() * 34, 8 + rnd() * 22, rnd() * 3, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    },
+    [1, 1],
+  );
   const buildingBodyMats = [
     mat(0x37454e, 0.9, 0.05),
     mat(0x4a4039, 0.9, 0.05),
     mat(0x2f3c45, 0.9, 0.05),
   ];
+  const buildingColors = [0x465863, 0x5d5047, 0x3c4d58];
   const roofMat = mat(0x20292f, 0.92, 0.05);
   const shopMats = [
     new THREE.MeshBasicMaterial({ color: 0xffb46e, toneMapped: false }),
@@ -731,6 +831,22 @@ export function createActualScene({ canvas, chipsEl, hero, onReady, onContextLos
     const body = box(scene, w, h, d, buildingBodyMats[variant % 3], x, h / 2 - 0.03, z);
     body.castShadow = useShadows;
     body.receiveShadow = useShadows;
+    // Textured facade overlay facing the avenue
+    const facadeTex = facadeTexBase.clone();
+    facadeTex.needsUpdate = true;
+    facadeTex.repeat.set(Math.max(1, d / 3.2), Math.max(1, h / 3.2));
+    const facadeMat = new THREE.MeshStandardMaterial({
+      map: facadeTex,
+      color: buildingColors[variant % 3],
+      roughness: 0.88,
+      metalness: 0.04,
+      envMapIntensity: 0.45,
+    });
+    const facade = new THREE.Mesh(new THREE.PlaneGeometry(d, h), facadeMat);
+    facade.rotation.y = -Math.PI / 2;
+    facade.position.set(x - w / 2 - 0.004, h / 2 - 0.03, z);
+    facade.receiveShadow = useShadows;
+    scene.add(facade);
     const roof = box(scene, w + 0.35, 0.22, d + 0.35, roofMat, x, h + 0.06, z);
     roof.castShadow = useShadows;
     // Rooftop tank, stair box and parapet
@@ -770,16 +886,16 @@ export function createActualScene({ canvas, chipsEl, hero, onReady, onContextLos
   }
   const buildingDefs = isMobile
     ? [
-        [18.4, 7, 9, 7, 6.8, 0, 3],
-        [18.8, -12, 9, 8, 8.6, 1, 3],
-        [19.2, -30, 10, 9, 7.4, 2, 3],
+        [17.1, 7, 9, 7, 6.8, 0, 3],
+        [17.5, -12, 9, 8, 8.6, 1, 3],
+        [17.9, -30, 10, 9, 7.4, 2, 3],
       ]
     : [
-        [18.4, 7, 9, 7, 6.8, 0, 3],
-        [18.8, -7.5, 9, 8, 8.6, 1, 3],
-        [19.2, -21, 10, 8, 6.2, 2, 3],
-        [19.6, -35, 11, 9, 9.2, 0, 4],
-        [19.0, -50, 10, 9, 7.2, 1, 3],
+        [17.1, 7, 9, 7, 6.8, 0, 3],
+        [17.5, -7.5, 9, 8, 8.6, 1, 3],
+        [17.9, -21, 10, 8, 6.2, 2, 3],
+        [18.3, -35, 11, 9, 9.2, 0, 4],
+        [17.7, -50, 10, 9, 7.2, 1, 3],
       ];
   for (const def of buildingDefs) addBuilding(...def);
   {
@@ -864,8 +980,24 @@ export function createActualScene({ canvas, chipsEl, hero, onReady, onContextLos
     pool.renderOrder = 1;
   }
   const lampZs = isMobile ? [6, -12, -30] : [8, -6, -20, -34, -48];
-  for (const z of lampZs) addLamp(10.35, z, -1, 4.9, 0.14);
-  if (!isMobile) addLamp(-10.15, -12, 1, 4.6, 0);
+  for (const z of lampZs) addLamp(8.95, z, -1, 4.9, 0.14);
+  if (!isMobile) addLamp(-8.35, -12, 1, 4.6, 0);
+  // Overhead cables linking lamp posts along the promenade
+  {
+    const cableMat = new THREE.LineBasicMaterial({ color: 0x0d1216, transparent: true, opacity: 0.72 });
+    for (let i = 0; i < lampZs.length - 1; i++) {
+      const z1 = lampZs[i];
+      const z2 = lampZs[i + 1];
+      const pts = [];
+      for (let s = 0; s <= 8; s++) {
+        const t = s / 8;
+        const sag = Math.sin(Math.PI * t) * 0.38;
+        pts.push(new THREE.Vector3(8.95, 5.0 - sag, z1 + (z2 - z1) * t));
+      }
+      const geo = new THREE.BufferGeometry().setFromPoints(pts);
+      scene.add(new THREE.Line(geo, cableMat));
+    }
+  }
 
   /* ---------- Palm trees with gentle sway ---------- */
   const palms = [];
@@ -882,12 +1014,12 @@ export function createActualScene({ canvas, chipsEl, hero, onReady, onContextLos
     palms.push({ crown, phase });
   }
   const rightPalms = isMobile
-    ? [[12.3, 2.2, 1.0], [12.15, -14, 1.06], [12.2, -30, 0.95]]
-    : [[12.35, 3.0, 1.0], [12.2, -9.5, 1.06], [12.1, -22, 1.0], [12.25, -35, 1.06], [12.15, -47, 0.94]];
+    ? [[10.7, 2.2, 1.0], [10.6, -14, 1.06], [10.65, -30, 0.95]]
+    : [[10.75, 3.0, 1.0], [10.65, -9.5, 1.06], [10.55, -22, 1.0], [10.7, -35, 1.06], [10.6, -47, 0.94]];
   rightPalms.forEach(([x, z, s], i) => addPalm(x, z, s, 0.14, i * 1.37));
   const leftPalms = isMobile
-    ? [[-11.1, -8, 0.98], [-11.2, -26, 1.0]]
-    : [[-11.15, 9, 0.94], [-11.1, -5, 1.05], [-11.2, -19, 1.0], [-11.15, -33, 0.96]];
+    ? [[-9.35, -8, 0.98], [-9.45, -26, 1.0]]
+    : [[-9.4, 9, 0.94], [-9.35, -5, 1.05], [-9.45, -19, 1.0], [-9.4, -33, 0.96]];
   leftPalms.forEach(([x, z, s], i) => addPalm(x, z, s, -0.02, i * 2.1 + 0.6));
 
   /* ---------- Promenade furniture, bollards and street signs ---------- */
@@ -910,8 +1042,8 @@ export function createActualScene({ canvas, chipsEl, hero, onReady, onContextLos
       g.rotation.y = ry;
       scene.add(g);
     }
-    for (const z of [1.5, -14, -30, -46]) addBench(11.9, z, 0);
-    if (isMobile) addBench(-10.0, -5, Math.PI);
+    for (const z of [1.5, -14, -30, -46]) addBench(10.2, z, 0);
+    if (isMobile) addBench(-8.45, -5, Math.PI);
 
     // Bollards along the right curb
     const bollardGeo = new THREE.CylinderGeometry(0.06, 0.075, 0.72, 8);
@@ -920,7 +1052,7 @@ export function createActualScene({ canvas, chipsEl, hero, onReady, onContextLos
     const bollards = new THREE.InstancedMesh(bollardGeo, bollardMat, bollardCount);
     const bm = new THREE.Object3D();
     for (let i = 0; i < bollardCount; i++) {
-      bm.position.set(9.7, 0.42, 14 - i * 4.2);
+      bm.position.set(8.42, 0.42, 14 - i * 4.2);
       bm.updateMatrix();
       bollards.setMatrixAt(i, bm.matrix);
     }
@@ -939,9 +1071,67 @@ export function createActualScene({ canvas, chipsEl, hero, onReady, onContextLos
       box(scene, 0.78, 0.28, 0.05, signBlue, x, h - 0.35, z + 0.04);
       box(scene, 0.5, 0.06, 0.06, metalMat, x, h - 0.35, z + 0.02);
     }
-    addSign(10.15, -10.5, 2.6);
-    addSign(10.15, 4.0, 2.6);
-    if (isMobile) addSign(-9.75, -22, 2.4);
+    addSign(8.65, -10.5, 2.6);
+    addSign(8.65, 4.0, 2.6);
+    if (isMobile) addSign(-8.1, -22, 2.4);
+
+    // Low bushes and flowering shrubs in the median
+    const bushMat = mat(0x1f5c3d, 0.92, 0.0);
+    const bushMat2 = mat(0x2b724c, 0.9, 0.0);
+    const bushGeo = new THREE.DodecahedronGeometry(0.42, 0);
+    for (const [z, s, alt] of [
+      [-44, 0.9, false], [-32, 1.1, true], [-18, 0.85, false],
+      [4, 1.05, true], [16, 0.9, false],
+    ]) {
+      const bush = new THREE.Mesh(bushGeo, alt ? bushMat2 : bushMat);
+      bush.position.set(0, 0.74, z);
+      bush.scale.set(s * 1.2, s * 0.85, s);
+      bush.rotation.y = z * 0.7;
+      bush.castShadow = useShadows;
+      scene.add(bush);
+    }
+  }
+
+  /* ---------- Pedestrians strolling along the promenade ---------- */
+  const walkers = [];
+  {
+    const wLegGeo = new THREE.CapsuleGeometry(0.07, 0.46, 3, 8);
+    wLegGeo.translate(0, -0.28, 0);
+    const wArmGeo = new THREE.CapsuleGeometry(0.05, 0.42, 3, 6);
+    wArmGeo.translate(0, -0.25, 0);
+    const wBodyGeo = new THREE.CapsuleGeometry(0.19, 0.32, 3, 10);
+    const wHeadGeo = new THREE.SphereGeometry(0.14, 12, 10);
+    const wSkin = mat(0xc98f63, 0.82, 0.0);
+    const jackets = [0xd8584a, 0x3b7bd8, 0xe0b14a, 0x4aa987];
+    const pants = [0x262d3a, 0x3c3340, 0x2a3a46, 0x343042];
+    function makeWalker(x, z, dir, speed, idx) {
+      const g = new THREE.Group();
+      const jacket = mat(jackets[idx % jackets.length], 0.86, 0.02);
+      const legMat = mat(pants[idx % pants.length], 0.88, 0.02);
+      const legL = new THREE.Mesh(wLegGeo, legMat);
+      const legR = new THREE.Mesh(wLegGeo, legMat);
+      legL.position.set(-0.1, 0.64, 0);
+      legR.position.set(0.1, 0.64, 0);
+      const body = new THREE.Mesh(wBodyGeo, jacket);
+      body.position.y = 0.98;
+      body.scale.z = 0.72;
+      const armL = new THREE.Mesh(wArmGeo, jacket);
+      const armR = new THREE.Mesh(wArmGeo, jacket);
+      armL.position.set(-0.26, 1.24, 0);
+      armR.position.set(0.26, 1.24, 0);
+      const head = new THREE.Mesh(wHeadGeo, wSkin);
+      head.position.y = 1.47;
+      g.add(legL, legR, body, armL, armR, head);
+      g.scale.setScalar(1.04);
+      g.position.set(x, 0.15, z);
+      g.rotation.y = dir > 0 ? 0 : Math.PI;
+      scene.add(g);
+      walkers.push({ group: g, legL, legR, armL, armR, x, z, dir, speed, phase: idx * 1.7, baseY: 0.15 });
+    }
+    makeWalker(9.5, 8, -1, 1.25, 0);
+    makeWalker(10.55, -16, 1, 1.12, 1);
+    makeWalker(9.65, -36, -1, 1.18, 2);
+    if (!isMobile) makeWalker(-7.9, 2, -1, 1.15, 3);
   }
 
   /* ---------- Virtual gate ---------- */
@@ -958,7 +1148,7 @@ export function createActualScene({ canvas, chipsEl, hero, onReady, onContextLos
     // Core ops-demo paint gate: solid white line with dark halo, end caps,
     // endpoint nodes and lane ticks. No idle glow.
     const gateLines = {};
-    for (const [id, x, w] of [["left", -4.6, 7.8], ["right", 4.6, 7.8]]) {
+    for (const [id, x, w] of [["left", -3.55, 6.4], ["right", 3.55, 6.4]]) {
       const shadowMat = new THREE.MeshBasicMaterial({
         color: 0x060c10,
         transparent: true,
@@ -982,12 +1172,12 @@ export function createActualScene({ canvas, chipsEl, hero, onReady, onContextLos
       gateLines[id] = { line, shadowMat, haloMat, baseX: x, w };
     }
     const nodeGeo = new THREE.CylinderGeometry(0.17, 0.17, 0.06, 16);
-    for (const x of [-8.5, -0.7, 0.7, 8.5]) {
+    for (const x of [-6.72, -0.42, 0.42, 6.72]) {
       const node = new THREE.Mesh(nodeGeo, white);
       node.position.set(x, 0.048, GATE_Z);
       gateGroup.add(node);
     }
-    for (const x of [-5.85, -3.25, 3.25, 5.85]) {
+    for (const x of [-3.55, 3.55]) {
       const tick = plane(gateGroup, 0.13, 0.72, white, x, 0.036, GATE_Z);
       tick.renderOrder = 3;
     }
@@ -1045,12 +1235,12 @@ export function createActualScene({ canvas, chipsEl, hero, onReady, onContextLos
   /* ---------- Vehicles ---------- */
   const CLASS_META = { car: { initial: "C" }, moto: { initial: "M" }, bus: { initial: "B" }, truck: { initial: "T" } };
   const LANE_DEFS = [
-    { gate: "left", x: -7.15, dir: -1, speed: 10.6, vehicles: ["car:blue", "moto:pink"] },
-    { gate: "left", x: -4.55, dir: -1, speed: 12.0, vehicles: ["car:silver", "bus:green"] },
-    { gate: "left", x: -1.95, dir: -1, speed: 13.2, vehicles: ["car:white", "car:blue"] },
-    { gate: "right", x: 1.95, dir: 1, speed: 14.4, vehicles: ["car:white", "moto:pink"] },
-    { gate: "right", x: 4.55, dir: 1, speed: 12.2, vehicles: ["truck:orange", "car:silver"] },
-    { gate: "right", x: 7.15, dir: 1, speed: 10.2, vehicles: ["moto:pink", "car:white"] },
+    // Right-hand traffic (Venezuela): left carriageway approaches the camera,
+    // right carriageway moves away from it. Two lanes per direction.
+    { gate: "left", x: -5.2, dir: 1, speed: 10.6, vehicles: ["car:blue", "bus:green"] },
+    { gate: "left", x: -1.9, dir: 1, speed: 12.4, vehicles: ["moto:pink", "car:silver"] },
+    { gate: "right", x: 1.9, dir: -1, speed: 13.2, vehicles: ["car:white", "truck:orange"] },
+    { gate: "right", x: 5.2, dir: -1, speed: 11.0, vehicles: ["car:dark", "moto:pink"] },
   ];
   const mobileLimits = isMobile ? { car: 3, moto: 2, bus: 1, truck: 1 } : null;
   const kept = { car: 0, moto: 0, bus: 0, truck: 0 };
@@ -1072,7 +1262,7 @@ export function createActualScene({ canvas, chipsEl, hero, onReady, onContextLos
         {
           halos: true,
           haloScale: isMobile ? 0.92 : 1,
-          blob: !useShadows,
+          blob: true,
           shadow: useShadows,
           variant: laneIndex + i,
         },
@@ -1564,9 +1754,25 @@ export function createActualScene({ canvas, chipsEl, hero, onReady, onContextLos
         palm.crown.rotation.z = Math.sin(simTime * 1.15 + palm.phase) * 0.045;
         palm.crown.rotation.x = Math.sin(simTime * 0.85 + palm.phase * 1.6) * 0.03;
       }
-      // Sea shader time + breathing shoreline foam and bobbing boats
+      // Pedestrians strolling along the promenade
+      for (const w of walkers) {
+        w.z += w.dir * w.speed * delta;
+        if (w.z > 22) w.z = -52;
+        else if (w.z < -52) w.z = 22;
+        const stride = Math.sin(simTime * w.speed * 3.4 + w.phase);
+        w.group.position.set(w.x, w.baseY + Math.abs(stride) * 0.026, w.z);
+        w.group.rotation.y = w.dir > 0 ? 0 : Math.PI;
+        w.legL.rotation.x = stride * 0.48;
+        w.legR.rotation.x = -stride * 0.48;
+        w.armL.rotation.x = -stride * 0.36;
+        w.armR.rotation.x = stride * 0.36;
+      }
+      // Animated sky, sea shader time + shoreline foam and bobbing boats
+      skyDome.uniforms.uTime.value = simTime;
       waterUniforms.uTime.value = simTime;
       foamMat.opacity = 0.32 + Math.sin(simTime * 0.8) * 0.12;
+      foamMat2.opacity = 0.16 + Math.sin(simTime * 0.8 + 1.7) * 0.08;
+      foam2.position.x = SEA_X - 1.15 + Math.sin(simTime * 0.55) * 0.2;
       for (const boat of boats) {
         boat.group.position.y = boat.baseY + Math.sin(simTime * 0.7 + boat.phase) * 0.045;
         boat.group.rotation.z = Math.sin(simTime * 0.55 + boat.phase) * 0.035;
@@ -1578,6 +1784,7 @@ export function createActualScene({ canvas, chipsEl, hero, onReady, onContextLos
       const drift = captureMode ? 0 : Math.sin(simTime * 0.18) * 0.35;
       applyCamera(drift);
     },
+    render: (delta) => postfx.render(scene, camera, simTime, delta),
     afterFrame: (now) => {
       updateChips();
       updateOverlay();
@@ -1618,6 +1825,7 @@ export function createActualScene({ canvas, chipsEl, hero, onReady, onContextLos
     destroy() {
       runtime.destroy();
       overlay?.destroy();
+      postfx.dispose();
       pulses.forEach((p) => p.material.dispose());
       pulseGeo.dispose();
       envMap.dispose?.();

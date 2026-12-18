@@ -15,6 +15,7 @@ export function createSceneRuntime({
   pixelRatioCap = (width) => Math.min(window.devicePixelRatio || 1, width < 700 ? 1.3 : 1.7),
   onResize = null,
   tick,
+  render = null,
   afterFrame = null,
   onReady = null,
   onContextLost = null,
@@ -115,7 +116,8 @@ export function createSceneRuntime({
     const delta = Math.min(0.05, Math.max(0, rawDelta));
     if (!paused) tick?.(delta);
     if (!paused || renderDirty) {
-      renderer.render(scene, camera);
+      if (render) render(delta);
+      else renderer.render(scene, camera);
       renderDirty = false;
       if (!started) {
         started = true;

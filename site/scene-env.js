@@ -126,6 +126,122 @@ export function normalMapFromCanvas(renderer, draw, size = 256, strength = 2.2, 
   return tex;
 }
 
+/* Procedural animated sky dome: gradient, sun/moon glow, layered fbm clouds
+   (dusk for "actual", hazy night with stars for "concept"). */
+export function createSkyDome(mode = "actual", radius = 235) {
+  const isNight = mode === "concept";
+  const uniforms = {
+    uTime: { value: 0 },
+    uIsNight: { value: isNight ? 1 : 0 },
+    uSunDir: { value: new THREE.Vector3(isNight ? 0.1 : 0.25, isNight ? 0.08 : 0.14, -1).normalize() },
+    uZenith: { value: new THREE.Color(isNight ? 0x040817 : 0x061a2d) },
+    uHorizon: { value: new THREE.Color(isNight ? 0x8a536f : 0xd8824f) },
+    uGround: { value: new THREE.Color(isNight ? 0x0b1020 : 0x142530) },
+    uSun: { value: new THREE.Color(isNight ? 0xffc48a : 0xffd9a4) },
+    uCloud: { value: new THREE.Color(isNight ? 0x2a2138 : 0x5e586c) },
+  };
+  const material = new THREE.ShaderMaterial({
+    uniforms,
+    side: THREE.BackSide,
+    depthWrite: false,
+    fog: false,
+    vertexShader: `
+      varying vec3 vDir;
+      void main() {
+        vDir = normalize(position);
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+      }
+    `,
+    fragmentShader: `
+      precision highp float;
+      uniform float uTime;
+      uniform float uIsNight;
+      uniform vec3 uSunDir;
+      uniform vec3 uZenith;
+      uniform vec3 uHorizon;
+      uniform vec3 uGround;
+      uniform vec3 uSun;
+      uniform vec3 uCloud;
+      varying vec3 vDir;
+
+      float hash(vec2 p) {
+        return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453123);
+      }
+      float noise(vec2 p) {
+        vec2 i = floor(p);
+        vec2 f = fract(p);
+        vec2 u = f * f * (3.0 - 2.0 * f);
+        return mix(
+          mix(hash(i), hash(i + vec2(1.0, 0.0)), u.x),
+          mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), u.x),
+          u.y
+        );
+      }
+      float fbm(vec2 p) {
+        float v = 0.0;
+        float a = 0.5;
+        for (int i = 0; i < 5; i++) {
+          v += a * noise(p);
+          p = p * 2.03 + vec2(17.3, 9.1);
+          a *= 0.5;
+        }
+        return v;
+      }
+
+      void main() {
+        vec3 d = normalize(vDir);
+        float h = d.y;
+        float t = uTime;
+
+        vec3 col = mix(uHorizon, uZenith, smoothstep(-0.04, 0.42, h));
+        col = mix(col, uGround, smoothstep(0.0, -0.12, h));
+
+        vec3 sdir = normalize(uSunDir);
+        float sd = max(dot(d, sdir), 0.0);
+        // warm horizon glow around sun azimuth
+        float azimuth = max(dot(normalize(vec3(d.x, 0.0, d.z)), normalize(vec3(sdir.x, 0.0, sdir.z))), 0.0);
+        col += uSun * pow(azimuth, 6.0) * exp(-abs(h) * 9.0) * 0.28;
+        col += uSun * pow(sd, 22.0) * 0.32;
+        col += uSun * pow(sd, 180.0) * 0.9;
+
+        // Clouds projected onto a plane above the horizon, scrolling slowly
+        if (h > 0.01) {
+          vec2 uv = d.xz / (h + 0.22);
+          uv.x += t * 0.006;
+          uv.y += t * 0.002;
+          float n = fbm(uv * 1.15);
+          float n2 = fbm(uv * 2.6 + vec2(t * 0.012, 0.0));
+          float mask = smoothstep(0.56, 0.8, n * 0.75 + n2 * 0.25);
+          float band = smoothstep(0.01, 0.1, h) * (1.0 - smoothstep(0.24, 0.52, h));
+          float cover = mask * band * mix(0.74, 0.46, uIsNight);
+          vec3 lit = mix(uCloud * 0.65, uSun * 0.9, clamp(exp(-h * 8.0) * (0.28 + 0.72 * azimuth), 0.0, 1.0));
+          lit = mix(lit, uCloud * 1.15, smoothstep(0.55, 0.85, n2));
+          col = mix(col, lit, clamp(cover, 0.0, 0.78));
+        }
+
+        // Sun / moon disc (partially behind clouds via slight haze)
+        float disc = smoothstep(0.99955, 0.99985, sd);
+        col = mix(col, uSun * 1.35, disc * 0.92);
+
+        // Night stars
+        if (uIsNight > 0.5 && h > 0.03) {
+          vec2 g = floor(d.xz / (h + 0.15) * 420.0);
+          float star = step(0.996, hash(g)) * (0.55 + 0.45 * sin(t * 1.3 + hash(g) * 40.0));
+          col += vec3(0.85, 0.9, 1.0) * star * smoothstep(0.03, 0.25, h) * 0.9;
+        }
+
+        gl_FragColor = vec4(col, 1.0);
+        #include <tonemapping_fragment>
+        #include <colorspace_fragment>
+      }
+    `,
+  });
+  const mesh = new THREE.Mesh(new THREE.SphereGeometry(radius, 32, 18), material);
+  mesh.frustumCulled = false;
+  mesh.renderOrder = -10;
+  return { mesh, uniforms };
+}
+
 /* Soft studio-ish reflection panel sprite used to add subtle lens glow. */
 export function makeSoftGlowTexture() {
   const c = document.createElement("canvas");
