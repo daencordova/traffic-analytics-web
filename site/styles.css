@@ -264,6 +264,26 @@ h1 {
   display: none;
 }
 
+.scene-loading {
+  position: absolute;
+  top: 14px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 4;
+  display: none;
+  padding: 8px 14px;
+  border-radius: 999px;
+  background: rgba(5, 12, 17, 0.72);
+  color: #dce7e4;
+  font-size: 0.85rem;
+  letter-spacing: 0.01em;
+  pointer-events: none;
+}
+
+.hero-scene.is-loading .scene-loading {
+  display: inline-block;
+}
+
 .sr-only {
   position: absolute;
   width: 1px;
@@ -1334,12 +1354,11 @@ h1 {
     top: 80px;
   }
 
-  .stage-mode {
-    right: 14px;
-  }
-
   .stage-mode-label {
     display: none;
+  }
+  .stage-mode {
+    right: 14px;
   }
 
   /* Keep the full conceptual label visible; drop the selector below it. */

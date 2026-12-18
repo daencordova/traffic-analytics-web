@@ -105,7 +105,11 @@ function addHeadlightBeam(parent, width, length, zNear) {
     beamGeometry = new THREE.PlaneGeometry(1, 1);
     beamGeometry.rotateX(-Math.PI / 2);
   }
-  const mesh = new THREE.Mesh(beamGeometry, beamMaterial);
+  // One material per beam so scenes can modulate brightness (e.g. at night)
+  // without affecting every vehicle.
+  const material = beamMaterial.clone();
+  const mesh = new THREE.Mesh(beamGeometry, material);
+  mesh.userData.beam = true;
   mesh.scale.set(width, 1, length);
   mesh.position.set(0, 0.045, zNear + length / 2);
   mesh.renderOrder = 1;
@@ -689,6 +693,24 @@ export function createVehicle(kind, colorHex, options = {}) {
   if (opts.shadow) {
     built.group.traverse((child) => {
       if (child.isMesh && child.geometry !== blobGeometry) child.castShadow = true;
+    });
+  }
+
+  // Expose per-vehicle brake glow sprites and headlight beams with independent
+  // materials so scenes can drive them without touching shared resources.
+  built.brakeGlows = [];
+  built.beams = [];
+  if (opts.halos) {
+    built.group.traverse((child) => {
+      if (child.isSprite && child.material?.color?.getHex() === 0xff3a2a) {
+        child.material = child.material.clone();
+        child.userData.baseOpacity = child.material.opacity;
+        child.material.opacity = 0;
+        child.visible = false;
+        built.brakeGlows.push(child);
+      } else if (child.isMesh && child.userData.beam) {
+        built.beams.push(child);
+      }
     });
   }
   return built;

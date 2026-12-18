@@ -5,6 +5,9 @@
    - Falls back to static posters when WebGL is unavailable, creation fails or
      the user prefers reduced motion. */
 
+import { createAmbientAudio } from "./scene-audio.js";
+import { QUALITY_LABELS, qualityState } from "./scene-quality.js";
+
 const hero = document.querySelector(".hero");
 const stage = document.querySelector(".hero-stage");
 const wrapFor = (mode) => document.querySelector(`.hero-scene[data-scene="${mode}"]`);
@@ -52,11 +55,25 @@ const state = {
   boxes: { actual: true, concept: true },
   gate: true,
   paused: { actual: false, concept: false },
+  camera: { actual: 0, concept: 0 },
+  rain: false,
 };
+qualityState.load();
+const CAMERA_COUNT = 3;
+const ambientAudio = createAmbientAudio();
+let soundOn = false;
+function toggleSound() {
+  soundOn = ambientAudio.toggle();
+  syncUi();
+}
 const controllers = { actual: null, concept: null };
 const loading = { actual: null, concept: null };
 
 const reducedMotionQuery = window.matchMedia("(prefers-reduced-motion: reduce)");
+const saveDataQuery = window.matchMedia("(prefers-reduced-data: reduce)");
+function wantsSaveData() {
+  return saveDataQuery.matches || navigator.connection?.saveData === true;
+}
 let canRender = false;
 let inView = true;
 let pageVisible = !document.hidden;
@@ -151,6 +168,14 @@ function syncControls(mode) {
       btn.setAttribute("aria-pressed", String(state.boxes[mode]));
     } else if (key === "gate") {
       btn.setAttribute("aria-pressed", String(state.gate));
+    } else if (key === "camera") {
+      btn.textContent = `Cámara ${state.camera[mode] + 1}/${CAMERA_COUNT}`;
+    } else if (key === "quality") {
+      btn.textContent = `Calidad: ${QUALITY_LABELS[qualityState.profile]}`;
+    } else if (key === "rain") {
+      btn.setAttribute("aria-pressed", String(state.rain));
+    } else if (key === "sound") {
+      btn.setAttribute("aria-pressed", String(soundOn));
     }
   });
   const pausedBadge = group.querySelector("[data-paused-badge]");
@@ -199,6 +224,9 @@ function pushState(mode) {
   controller.setBoxes?.(state.boxes[mode]);
   controller.setGate?.(state.gate);
   controller.setPaused(state.paused[mode]);
+  controller.setCamera?.(state.camera[mode]);
+  controller.setRain?.(state.rain);
+  controller.setQuality?.(qualityState.profile);
   controller.setActive(modeIsActive(mode));
 }
 
@@ -209,6 +237,11 @@ function ensureController(mode) {
   if (!wrap || !canvas) return Promise.resolve();
   loading[mode] = (async () => {
     try {
+      wrap.classList.add("is-loading");
+      if (announcer) {
+        announcer.textContent =
+          mode === "concept" ? "Cargando escena conceptual…" : "Cargando escena…";
+      }
       const module =
         mode === "actual" ? await import("./scene-actual.js") : await import("./scene-concept.js");
       if (state.mode !== mode) return; // mode changed while the module was loading
@@ -238,10 +271,19 @@ function ensureController(mode) {
       markFallback(mode, error);
     } finally {
       loading[mode] = null;
+      wrap.classList.remove("is-loading");
       syncUi();
     }
   })();
   return loading[mode];
+}
+
+function applyQuality(controller) {
+  controller?.setQuality?.(qualityState.profile);
+}
+
+function applyQualityToAll() {
+  for (const name of modes) applyQuality(controllers[name]);
 }
 
 function discard(mode) {
@@ -307,7 +349,7 @@ function refreshActive() {
 }
 
 function boot() {
-  canRender = !reducedMotionQuery.matches && hasWebGL();
+  canRender = !reducedMotionQuery.matches && !wantsSaveData() && hasWebGL();
   if (booted && !canRender) {
     for (const name of modes) discard(name);
   }
@@ -366,6 +408,18 @@ document.querySelectorAll("[data-scene-controls]").forEach((group) => {
     else if (key === "labels") state.labels[mode] = !state.labels[mode];
     else if (key === "boxes") state.boxes[mode] = !state.boxes[mode];
     else if (key === "gate") state.gate = !state.gate;
+    else if (key === "camera") state.camera[mode] = (state.camera[mode] + 1) % CAMERA_COUNT;
+    else if (key === "quality") qualityState.cycle();
+    else if (key === "rain") state.rain = !state.rain;
+    else if (key === "sound") {
+      toggleSound();
+      return;
+    }
+    if (key === "quality") {
+      applyQualityToAll();
+      syncUi();
+      return;
+    }
     pushState(mode);
     syncUi();
   });
@@ -386,20 +440,28 @@ if ("IntersectionObserver" in window) {
 document.addEventListener("visibilitychange", () => {
   pageVisible = !document.hidden;
   refreshActive();
+  ambientAudio.setSuspended(document.hidden);
 });
+
+function disable3D() {
+  for (const name of modes) discard(name);
+  canRender = false;
+  markFallback(state.mode);
+  syncUi();
+  const wrap = wraps[state.mode];
+  if (wrap) wrap.classList.remove("is-ready");
+}
 
 if (typeof reducedMotionQuery.addEventListener === "function") {
   reducedMotionQuery.addEventListener("change", () => {
-    if (reducedMotionQuery.matches) {
-      for (const name of modes) discard(name);
-      canRender = false;
-      markFallback(state.mode);
-      syncUi();
-      const wrap = wraps[state.mode];
-      if (wrap) wrap.classList.remove("is-ready");
-    } else {
-      boot();
-    }
+    if (reducedMotionQuery.matches || wantsSaveData()) disable3D();
+    else boot();
+  });
+}
+if (typeof saveDataQuery.addEventListener === "function") {
+  saveDataQuery.addEventListener("change", () => {
+    if (wantsSaveData() || reducedMotionQuery.matches) disable3D();
+    else boot();
   });
 }
 

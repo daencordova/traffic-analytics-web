@@ -113,6 +113,7 @@ const COMPOSITE_FRAG = `
 
 export function createPostFX(renderer, options = {}) {
   let enabled = options.enabled !== false;
+  let profile = options.profile ?? "high"; // "high" | "medium" | "off"
   const supports = options.supports ?? (() => true);
   const strength = options.bloom ?? 0.62;
   const threshold = options.threshold ?? 0.62;
@@ -189,11 +190,11 @@ export function createPostFX(renderer, options = {}) {
       uVignette: { value: 0.36 },
       uSaturation: { value: 1.08 },
       uContrast: { value: 1.06 },
+      uDofStrength: { value: 0.46 },
       uNear: { value: 0.1 },
       uFar: { value: 260 },
       uFocusStart: { value: 28 },
       uFocusEnd: { value: 138 },
-      uDofStrength: { value: 0.46 },
     },
     vertexShader: VERT,
     fragmentShader: COMPOSITE_FRAG,
@@ -207,6 +208,23 @@ export function createPostFX(renderer, options = {}) {
   quad.frustumCulled = false;
   quadScene.add(quad);
   const size = new THREE.Vector2();
+
+  /* Per-profile look: "high" keeps bloom + depth-of-field + grain; "medium"
+     keeps a light bloom for tablets but drops DOF and most grain. */
+  function applyProfile() {
+    if (profile === "medium") {
+      compositeMat.uniforms.uBloom.value = strength * 0.55;
+      compositeMat.uniforms.uDofStrength.value = 0.0;
+      compositeMat.uniforms.uGrain.value = 0.008;
+      compositeMat.uniforms.uVignette.value = 0.28;
+    } else {
+      compositeMat.uniforms.uBloom.value = strength;
+      compositeMat.uniforms.uDofStrength.value = 0.46;
+      compositeMat.uniforms.uGrain.value = 0.018;
+      compositeMat.uniforms.uVignette.value = 0.36;
+    }
+  }
+  applyProfile();
 
   function ensureSize() {
     renderer.getDrawingBufferSize(size);
@@ -229,7 +247,7 @@ export function createPostFX(renderer, options = {}) {
   }
 
   function render(scene, camera, time, delta = 0.016) {
-    if (!enabled || autoDisabled || !supports()) {
+    if (!enabled || autoDisabled || profile === "off" || !supports()) {
       renderer.setRenderTarget(null);
       renderer.render(scene, camera);
       return;
@@ -257,16 +275,20 @@ export function createPostFX(renderer, options = {}) {
     renderer.clear();
     renderer.render(scene, camera);
 
-    // 2. Depth-of-field source: half-res copy + Gaussian blur
-    copyMat.uniforms.tDiffuse.value = sceneRT.texture;
-    draw(copyMat, dofA);
-    blurMat.uniforms.uTexel.value.set(1 / dofA.width, 1 / dofA.height);
-    blurMat.uniforms.tDiffuse.value = dofA.texture;
-    blurMat.uniforms.uDir.value.set(1, 0);
-    draw(blurMat, dofB);
-    blurMat.uniforms.tDiffuse.value = dofB.texture;
-    blurMat.uniforms.uDir.value.set(0, 1);
-    draw(blurMat, dofA);
+    // 2. Depth-of-field source: half-res copy + Gaussian blur (skipped when
+    // the profile has no DOF; the composite then samples the sharp scene).
+    const dofOn = compositeMat.uniforms.uDofStrength.value > 0;
+    if (dofOn) {
+      copyMat.uniforms.tDiffuse.value = sceneRT.texture;
+      draw(copyMat, dofA);
+      blurMat.uniforms.uTexel.value.set(1 / dofA.width, 1 / dofA.height);
+      blurMat.uniforms.tDiffuse.value = dofA.texture;
+      blurMat.uniforms.uDir.value.set(1, 0);
+      draw(blurMat, dofB);
+      blurMat.uniforms.tDiffuse.value = dofB.texture;
+      blurMat.uniforms.uDir.value.set(0, 1);
+      draw(blurMat, dofA);
+    }
 
     // 3. Bright pass at quarter resolution
     brightMat.uniforms.tDiffuse.value = sceneRT.texture;
@@ -289,7 +311,7 @@ export function createPostFX(renderer, options = {}) {
     // 5. Composite to screen
     compositeMat.uniforms.tScene.value = sceneRT.texture;
     compositeMat.uniforms.tBloom.value = bloomA.texture;
-    compositeMat.uniforms.tDof.value = dofA.texture;
+    compositeMat.uniforms.tDof.value = dofOn ? dofA.texture : sceneRT.texture;
     compositeMat.uniforms.tDepth.value = sceneRT.depthTexture;
     compositeMat.uniforms.uNear.value = camera.near;
     compositeMat.uniforms.uFar.value = camera.far;
@@ -318,8 +340,17 @@ export function createPostFX(renderer, options = {}) {
     setEnabled(value) {
       enabled = Boolean(value);
     },
+    setProfile(value) {
+      if (value !== "high" && value !== "medium" && value !== "off") return;
+      profile = value;
+      applyProfile();
+      if (value === "off") renderer.setRenderTarget(null);
+    },
+    getProfile() {
+      return profile;
+    },
     isEnabled() {
-      return enabled && !autoDisabled && supports();
+      return enabled && !autoDisabled && profile !== "off" && supports();
     },
   };
 }

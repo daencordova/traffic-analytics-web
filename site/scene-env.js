@@ -46,16 +46,26 @@ function paintEnv(ctx, w, h, mode) {
   ctx.fillRect(0, 0, w, h);
 }
 
+/* The painted equirectangular source is cached per mode; only the PMREM
+   prefilter needs to run per renderer/context (it is GPU-only). */
+const envSourceCache = new Map();
+
 export function createEnvMap(renderer, mode = "actual") {
-  const w = 512;
-  const h = 256;
-  const c = document.createElement("canvas");
-  c.width = w;
-  c.height = h;
-  paintEnv(c.getContext("2d"), w, h, mode);
-  const tex = new THREE.CanvasTexture(c);
-  tex.mapping = THREE.EquirectangularReflectionMapping;
-  tex.colorSpace = THREE.SRGBColorSpace;
+  let base = envSourceCache.get(mode);
+  if (!base) {
+    const w = 512;
+    const h = 256;
+    const c = document.createElement("canvas");
+    c.width = w;
+    c.height = h;
+    paintEnv(c.getContext("2d"), w, h, mode);
+    base = new THREE.CanvasTexture(c);
+    base.mapping = THREE.EquirectangularReflectionMapping;
+    base.colorSpace = THREE.SRGBColorSpace;
+    base.needsUpdate = true;
+    envSourceCache.set(mode, base);
+  }
+  const tex = base.clone();
   tex.needsUpdate = true;
   const pmrem = new THREE.PMREMGenerator(renderer);
   const env = pmrem.fromEquirectangular(tex).texture;

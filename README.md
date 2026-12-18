@@ -19,15 +19,25 @@ La landing incluye dos escenas 3D ilustrativas, 100 % procedurales (sin
 texturas, HDRIs ni modelos externos):
 
 - **Actual**: avenida costera con vehículos refinados, iluminación PBR con
-  environment map procedural, puerta virtual estilo `ops-demo` (línea de
-  pintura, nodos, ticks de carril, flash y pulso al cruzar), cajas de
-  seguimiento (corner ticks, ancla y estela coloreadas por velocidad), chips de
+  environment map procedural, ciclo día/noche procedural en tiempo real
+  (ventanas y farolas se encienden, la luna y las estrellas aparecen), puerta
+  virtual estilo `ops-demo` (línea de pintura, nodos, ticks de carril, flash y
+  pulso al cruzar), cajas de seguimiento (corner ticks, ancla y estela
+  coloreadas por velocidad), luces de freno con glow, chips de
   clase/velocidad/estado y un HUD basado en el renderer del core
   (`CARRO MOTO BUS CAMIÓN TOTAL`, filas `IZQ`/`DER`, footer `FLUJO`,
   `VEL. MEDIA`, `P85`, `CRUCES`).
 - **Conceptual**: cruce urbano nocturno con semáforos, sombras, calzada
-  húmeda, peatones y eventos simulados de exceso de velocidad, luz roja y
-  motociclista sin casco. Está etiquetada como `Conceptual · aún no implementado`.
+  húmeda, lluvia simulada opcional, peatones y eventos simulados de exceso de
+  velocidad, luz roja y motociclista sin casco. Está etiquetada como
+  `Conceptual · aún no implementado`.
+
+Ambas escenas incluyen tres ángulos de cámara estilo CCTV (botón «Cámara»),
+selector de calidad gráfica (Auto / Calidad / Rendimiento, con tier medio para
+tablets) y sonido ambiente opcional generado proceduralmente con WebAudio (sin
+assets). Los chips de velocidad se actualizan en vivo con la simulación. En
+dispositivos con `Save-Data` o `prefers-reduced-data` se muestra la imagen
+estática en lugar de la escena 3D.
 
 Las animaciones son ilustrativas y los datos son simulados. El sitio muestra
 imágenes estáticas de respaldo cuando no hay WebGL o el usuario prefiere

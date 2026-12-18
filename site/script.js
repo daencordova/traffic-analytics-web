@@ -3,6 +3,11 @@
 
   const config = window.SITE_CONFIG || {};
 
+  /* ---------- Footer year ---------- */
+  document.querySelectorAll("[data-year]").forEach((el) => {
+    el.textContent = String(new Date().getFullYear());
+  });
+
   /* ---------- Contact links (config.js) ---------- */
   document.querySelectorAll('[data-contact="email"]').forEach((link) => {
     if (!config.email) return;

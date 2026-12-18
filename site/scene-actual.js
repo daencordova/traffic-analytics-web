@@ -9,6 +9,16 @@ import { createTrackingOverlay } from "./scene-overlay.js";
 import { createSceneRuntime } from "./scene-runtime.js";
 import { createPostFX } from "./scene-postfx.js";
 import { compactHudCount, percentile } from "./scene-theme.js";
+import { postfxProfileFor, qualityPixelRatioCap, qualityState } from "./scene-quality.js";
+
+/* Procedural textures are deterministic (seeded rnd), so they are generated
+   once and reused when the scene is recreated (e.g. after reduced-motion or a
+   context loss). Three re-uploads canvas textures to a fresh context. */
+const texCache = new Map();
+function cachedTexture(key, make) {
+  if (!texCache.has(key)) texCache.set(key, make());
+  return texCache.get(key);
+}
 
 export function createActualScene({ canvas, chipsEl, hero, onReady, onContextLost }) {
   const params = new URLSearchParams(window.location.search);
@@ -37,6 +47,7 @@ export function createActualScene({ canvas, chipsEl, hero, onReady, onContextLos
   renderer.toneMappingExposure = 1.06;
 
   const useShadows = !isMobile;
+  const shadowSize = isMobile ? 0 : window.innerWidth < 1024 ? 1024 : 2048;
   if (useShadows) {
     renderer.shadowMap.enabled = true;
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
@@ -103,9 +114,9 @@ export function createActualScene({ canvas, chipsEl, hero, onReady, onContextLos
       ctx.stroke();
     }
   };
-  const asphaltTex = canvasTexture(512, 512, drawAsphalt, [2, 16]);
-  const asphaltNormal = normalMapFromCanvas(renderer, drawAsphalt, 256, 1.8, [2, 16]);
-  const asphaltRough = canvasTexture(
+  const asphaltTex = cachedTexture("actual-asphalt", () => canvasTexture(512, 512, drawAsphalt, [2, 16]));
+  const asphaltNormal = cachedTexture("actual-asphalt-normal", () => normalMapFromCanvas(renderer, drawAsphalt, 256, 1.8, [2, 16]));
+  const asphaltRough = cachedTexture("actual-asphalt-rough", () => canvasTexture(
     256,
     256,
     (ctx, w, h) => {
@@ -123,10 +134,10 @@ export function createActualScene({ canvas, chipsEl, hero, onReady, onContextLos
       }
     },
     [2, 16],
-  );
+  ));
   asphaltRough.colorSpace = THREE.NoColorSpace;
 
-  const sidewalkTex = canvasTexture(
+  const sidewalkTex = cachedTexture("actual-sidewalk", () => canvasTexture(
     256,
     256,
     (ctx, w, h) => {
@@ -160,9 +171,9 @@ export function createActualScene({ canvas, chipsEl, hero, onReady, onContextLos
       }
     },
     [1, 24],
-  );
+  ));
 
-  const poolTex = canvasTexture(
+  const poolTex = cachedTexture("actual-pool", () => canvasTexture(
     128,
     128,
     (ctx, w, h) => {
@@ -175,13 +186,37 @@ export function createActualScene({ canvas, chipsEl, hero, onReady, onContextLos
       ctx.fillRect(0, 0, w, h);
     },
     [1, 1],
-  );
+  ));
 
   /* ---------- Camera ---------- */
-  const CAM_POS = new THREE.Vector3(10.4, 5.8, 23.5);
-  const CAM_TARGET = new THREE.Vector3(-3.6, 2.5, -14.0);
-  const CAM_COMPACT_POS = new THREE.Vector3(10.8, 6.5, 25.5);
-  const CAM_COMPACT_TARGET = new THREE.Vector3(-2.8, 2.4, -12.0);
+  // Three CCTV-style presets: avenue default, raised corner and pole-mounted
+  // view over the virtual gate. Transitions are eased in applyCamera().
+  const CAM_PRESETS = [
+    {
+      name: "Avenida",
+      pos: new THREE.Vector3(10.4, 5.8, 23.5),
+      target: new THREE.Vector3(-3.6, 2.5, -14.0),
+      compactPos: new THREE.Vector3(10.8, 6.5, 25.5),
+      compactTarget: new THREE.Vector3(-2.8, 2.4, -12.0),
+    },
+    {
+      name: "Esquina",
+      pos: new THREE.Vector3(17.2, 8.2, 11.0),
+      target: new THREE.Vector3(-1.2, 1.6, -7.5),
+      compactPos: new THREE.Vector3(16.4, 8.9, 13.5),
+      compactTarget: new THREE.Vector3(-0.4, 1.3, -5.5),
+    },
+    {
+      name: "Poste",
+      pos: new THREE.Vector3(8.9, 6.1, -4.6),
+      target: new THREE.Vector3(-2.2, 1.5, -13.5),
+      compactPos: new THREE.Vector3(9.4, 6.9, -1.6),
+      compactTarget: new THREE.Vector3(-1.4, 1.1, -11.5),
+    },
+  ];
+  let camIndex = 0;
+  const camPos = CAM_PRESETS[0].pos.clone();
+  const camTarget = CAM_PRESETS[0].target.clone();
   const camera = new THREE.PerspectiveCamera(38, 16 / 9, 0.1, 260);
   const trackingCanvas = sceneEl.querySelector("[data-scene-tracking]");
   const overlay = trackingCanvas
@@ -189,7 +224,10 @@ export function createActualScene({ canvas, chipsEl, hero, onReady, onContextLos
     : null;
   const postfx = createPostFX(renderer, {
     enabled: true,
-    supports: () => window.innerWidth >= 1024,
+    supports: () => postfxProfileFor(qualityState.profile, window.innerWidth) !== "off",
+    profile: captureMode
+      ? "high"
+      : postfxProfileFor(qualityState.profile, window.innerWidth),
     bloom: 0.5,
     threshold: 0.7,
   });
@@ -204,7 +242,7 @@ export function createActualScene({ canvas, chipsEl, hero, onReady, onContextLos
   scene.add(sun.target);
   if (useShadows) {
     sun.castShadow = true;
-    sun.shadow.mapSize.set(2048, 2048);
+    sun.shadow.mapSize.set(shadowSize, shadowSize);
     const sc = sun.shadow.camera;
     sc.left = -27;
     sc.right = 27;
@@ -258,33 +296,35 @@ export function createActualScene({ canvas, chipsEl, hero, onReady, onContextLos
   // normal map (two scrolling layers), large swell shading, Fresnel, sun
   // glitter, breaking crests, shoreline foam and matching exponential fog.
   const SEA_X = -17.2;
-  const waterNormalTex = normalMapFromCanvas(
-    renderer,
-    (ctx, w, h) => {
-      const img = ctx.createImageData(w, h);
-      const data = img.data;
-      for (let y = 0; y < h; y++) {
-        for (let x = 0; x < w; x++) {
-          const u = (x / w) * Math.PI * 2;
-          const v = (y / h) * Math.PI * 2;
-          const hgt =
-            Math.sin(u * 3 + v + 0.4) +
-            0.55 * Math.sin(u * 5 - v * 2 + 1.3) +
-            0.35 * Math.sin(u * 7 + v * 4 + 2.1) +
-            0.25 * Math.sin(u * 2 - v * 5 + 0.7);
-          const val = Math.round((hgt / 2.15 * 0.5 + 0.5) * 255);
-          const i = (y * w + x) * 4;
-          data[i] = val;
-          data[i + 1] = val;
-          data[i + 2] = val;
-          data[i + 3] = 255;
+  const waterNormalTex = cachedTexture("actual-water-normal", () =>
+    normalMapFromCanvas(
+      renderer,
+      (ctx, w, h) => {
+        const img = ctx.createImageData(w, h);
+        const data = img.data;
+        for (let y = 0; y < h; y++) {
+          for (let x = 0; x < w; x++) {
+            const u = (x / w) * Math.PI * 2;
+            const v = (y / h) * Math.PI * 2;
+            const hgt =
+              Math.sin(u * 3 + v + 0.4) +
+              0.55 * Math.sin(u * 5 - v * 2 + 1.3) +
+              0.35 * Math.sin(u * 7 + v * 4 + 2.1) +
+              0.25 * Math.sin(u * 2 - v * 5 + 0.7);
+            const val = Math.round((hgt / 2.15 * 0.5 + 0.5) * 255);
+            const i = (y * w + x) * 4;
+            data[i] = val;
+            data[i + 1] = val;
+            data[i + 2] = val;
+            data[i + 3] = 255;
+          }
         }
-      }
-      ctx.putImageData(img, 0, 0);
-    },
-    256,
-    2.6,
-    [1, 1],
+        ctx.putImageData(img, 0, 0);
+      },
+      256,
+      2.6,
+      [1, 1],
+    ),
   );
   const waterUniforms = {
     uTime: { value: 0 },
@@ -295,6 +335,11 @@ export function createActualScene({ canvas, chipsEl, hero, onReady, onContextLos
     uSky: { value: new THREE.Color(0x6e7488) },
     uFog: { value: new THREE.Color(0x6a5a66) },
     uFogDensity: { value: 0.0068 },
+    uSunDir: { value: new THREE.Vector3(-0.5, 0.2, -0.85).normalize() },
+    uNight: { value: 0 },
+    uLampCount: { value: 0 },
+    uLampPos: { value: Array.from({ length: 8 }, () => new THREE.Vector3()) },
+    uLampColor: { value: new THREE.Color(0xffc681) },
   };
   const seaMat = new THREE.ShaderMaterial({
     uniforms: waterUniforms,
@@ -316,6 +361,11 @@ export function createActualScene({ canvas, chipsEl, hero, onReady, onContextLos
       uniform vec3 uSky;
       uniform vec3 uFog;
       uniform float uFogDensity;
+      uniform vec3 uSunDir;
+      uniform float uNight;
+      uniform int uLampCount;
+      uniform vec3 uLampPos[8];
+      uniform vec3 uLampColor;
       varying vec3 vWorldPos;
 
       float waveHeight(vec2 p, float t) {
@@ -352,7 +402,7 @@ export function createActualScene({ canvas, chipsEl, hero, onReady, onContextLos
         vec3 col = mix(uDeep, uMid, tone);
         col = mix(col, uSky, clamp(0.04 + fres * 0.42, 0.0, 0.48));
 
-        vec3 sunDir = normalize(vec3(-0.5, 0.2, -0.85));
+        vec3 sunDir = normalize(uSunDir);
         vec3 R = reflect(-V, n);
         float rdot = max(dot(R, sunDir), 0.0);
         float spec = pow(rdot, 160.0) * 3.2 + pow(rdot, 20.0) * 0.22;
@@ -361,6 +411,27 @@ export function createActualScene({ canvas, chipsEl, hero, onReady, onContextLos
         float band = exp(-pow((p.x - bandCenter) / 9.5, 2.0));
         float depthFade = clamp((cameraPosition.z - vWorldPos.z) / 110.0, 0.0, 1.0);
         col += uSun * (spec + band * (0.13 + 0.24 * sparkle) * depthFade);
+
+        // Sun / moon column streak toward the light azimuth
+        vec2 sunXZ = normalize(uSunDir.xz + vec2(1e-5));
+        vec2 toCam = normalize((cameraPosition - vWorldPos).xz + vec2(1e-5));
+        float sunAlign = pow(max(dot(toCam, sunXZ), 0.0), 6.0);
+        float latOff = dot(vWorldPos.xz - cameraPosition.xz, vec2(-sunXZ.y, sunXZ.x));
+        float sunStreak = sunAlign * exp(-latOff * latOff / 140.0);
+        col += uSun * sunStreak * (0.2 + 0.55 * uNight) * depthFade;
+
+        // Night lamp streaks reflected on the water
+        for (int i = 0; i < 8; i++) {
+          if (i >= int(uLampCount)) break;
+          vec3 lamp = uLampPos[i].xyz;
+          vec2 dl = lamp.xz - vWorldPos.xz;
+          float distL = max(length(dl), 0.001);
+          vec2 dirToLamp = dl / distL;
+          vec2 viewLamp = normalize((lamp - cameraPosition).xz + vec2(1e-5));
+          float align = pow(max(dot(dirToLamp, viewLamp), 0.0), 10.0);
+          float streak = align * exp(-pow(distL / 24.0, 2.0));
+          col += uLampColor * streak * 0.55 * uNight;
+        }
 
         // breaking wave crests
         float crest = smoothstep(0.55, 1.0, slope * 0.62 + (h0 * 0.25 + 0.5) * 0.4 + nA.x * 0.5);
@@ -437,6 +508,10 @@ export function createActualScene({ canvas, chipsEl, hero, onReady, onContextLos
   const sunGlow = makeGlowSprite(0xffc27a, 95, 55, 0.42);
   sunGlow.position.set(4, 15, -158);
   scene.add(sunGlow);
+  // Cool moon glow, visible only during the night phase of the day cycle.
+  const moonGlow = makeGlowSprite(0xe3ecff, 16, 16, 0);
+  moonGlow.position.set(-38, 26, -130);
+  scene.add(moonGlow);
 
   // Shoreline rocks and tiny fishing boats for depth and scale
   {
@@ -638,7 +713,7 @@ export function createActualScene({ canvas, chipsEl, hero, onReady, onContextLos
   }
 
   /* ---------- Buildings along the right side ---------- */
-  const facadeTexBase = canvasTexture(
+  const facadeTexBase = cachedTexture("actual-facade", () => canvasTexture(
     256,
     256,
     (ctx, w, h) => {
@@ -677,7 +752,7 @@ export function createActualScene({ canvas, chipsEl, hero, onReady, onContextLos
       }
     },
     [1, 1],
-  );
+  ));
   const buildingBodyMats = [
     mat(0x37454e, 0.9, 0.05),
     mat(0x4a4039, 0.9, 0.05),
@@ -690,6 +765,8 @@ export function createActualScene({ canvas, chipsEl, hero, onReady, onContextLos
     new THREE.MeshBasicMaterial({ color: 0x79d3e2, toneMapped: false }),
     new THREE.MeshBasicMaterial({ color: 0x67dabd, toneMapped: false }),
   ];
+  const shopBaseColors = shopMats.map((m) => m.color.getHex());
+  let updateWindows = () => {};
   const awningMats = [mat(0x7a2e2a, 0.8, 0.05), mat(0x244d62, 0.8, 0.05), mat(0x4a3d63, 0.8, 0.05)];
   const windowItems = [];
   const sillItems = [];
@@ -785,6 +862,28 @@ export function createActualScene({ canvas, chipsEl, hero, onReady, onContextLos
     winMesh.instanceMatrix.needsUpdate = true;
     if (winMesh.instanceColor) winMesh.instanceColor.needsUpdate = true;
     scene.add(winMesh);
+    // Window lights follow the day/night cycle: lit windows dim during the
+    // day, a few extra ones switch on at night, unlit ones stay dark.
+    const winColors = windowItems.map((w) => new THREE.Color(w.color));
+    const winTarget = new THREE.Color();
+    updateWindows = (lit, night) => {
+      for (let i = 0; i < winColors.length; i++) {
+        const base = windowItems[i].color;
+        const wasLit = base === 0xffc978 || base === 0xe0a25c;
+        if (wasLit) {
+          winTarget.setHex(lit > 0.5 ? (night > 0.5 ? 0xffd492 : 0xffc978) : 0x35444e);
+        } else if (lit > 0.5 && night > 0.5 && (i * 7 + 3) % 9 < 2) {
+          winTarget.setHex(0xffb96a);
+        } else if (lit > 0.5) {
+          winTarget.setHex(0x16222c);
+        } else {
+          winTarget.setHex(0x22303c);
+        }
+        winColors[i].lerp(winTarget, 0.1);
+      }
+      for (let i = 0; i < winColors.length; i++) winMesh.setColorAt(i, winColors[i]);
+      if (winMesh.instanceColor) winMesh.instanceColor.needsUpdate = true;
+    };
     const sillGeo = new THREE.BoxGeometry(0.08, 0.07, 0.8);
     const sillMesh = new THREE.InstancedMesh(sillGeo, roofMat, sillItems.length);
     sillItems.forEach((item, i) => {
@@ -833,6 +932,8 @@ export function createActualScene({ canvas, chipsEl, hero, onReady, onContextLos
     fog: false,
   });
   const poleGeo = new THREE.CylinderGeometry(0.075, 0.11, 1, 7);
+  const lampGlows = [];
+  const lampPositions = [];
   function addLamp(x, z, armDir, height, baseY) {
     const pole = new THREE.Mesh(poleGeo, poleMat);
     pole.scale.y = height;
@@ -842,14 +943,28 @@ export function createActualScene({ canvas, chipsEl, hero, onReady, onContextLos
     box(scene, 1.2, 0.07, 0.07, poleMat, x + armDir * 0.56, baseY + height - 0.06, z);
     box(scene, 0.42, 0.13, 0.26, lampHeadMat, x + armDir * 1.12, baseY + height - 0.16, z);
     const glow = makeGlowSprite(0xffc681, 2.7, 2.0, 0.9);
+    glow.userData.baseOpacity = glow.material.opacity;
     glow.position.set(x + armDir * 1.12, baseY + height - 0.2, z);
     scene.add(glow);
+    lampGlows.push(glow);
+    lampPositions.push({ x: x + armDir * 1.12, y: baseY + height - 0.2, z });
     const pool = plane(scene, 6.2, 7.6, poolMat, x + armDir * 1.3, 0.032, z);
     pool.renderOrder = 1;
   }
   const lampZs = isMobile ? [6, -12, -30] : [8, -6, -20, -34, -48];
   for (const z of lampZs) addLamp(8.95, z, -1, 4.9, 0.14);
   if (!isMobile) addLamp(-8.35, -12, 1, 4.6, 0);
+  // Pooled point lights that fade in with the night phase.
+  const lampLights = lampPositions.map((pos) => {
+    const light = new THREE.PointLight(0xffc681, 0, 20, 2);
+    light.position.set(pos.x, pos.y - 0.35, pos.z);
+    scene.add(light);
+    return light;
+  });
+  waterUniforms.uLampCount.value = Math.min(8, lampPositions.length);
+  lampPositions.slice(0, 8).forEach((pos, i) => {
+    waterUniforms.uLampPos.value[i].set(pos.x, pos.y, pos.z);
+  });
   // Overhead cables linking lamp posts along the promenade
   {
     const cableMat = new THREE.LineBasicMaterial({ color: 0x0d1216, transparent: true, opacity: 0.72 });
@@ -1002,6 +1117,115 @@ export function createActualScene({ canvas, chipsEl, hero, onReady, onContextLos
     if (!isMobile) makeWalker(-7.9, 2, -1, 1.15, 3);
   }
 
+  /* ---------- Day/night cycle ---------- */
+  // Dusk → night → dawn → day → dusk, driven entirely through uniforms and
+  // light intensity so it stays cheap. One full loop takes TOD_CYCLE seconds.
+  const TOD_CYCLE = 240;
+  let todPhase = 0;
+  let todNight = 0;
+  let todFoam = 1;
+  const TOD_KEYS = [
+    // phase, night, day, zenith, horizon, ground, sun, cloud, fog,
+    // fogDensity, env, hemiI, sunI, fillI, exposure,
+    // wDeep, wMid, wSky, wSun, foam, sunDirX, sunDirY, sunDirZ
+    [0.0, 0, 0, 0x061a2d, 0xd8824f, 0x142530, 0xffd9a4, 0x5e586c, 0x6a5a66, 0.0068, 0.9, 0.95, 3.35, 0.45, 1.06, 0x052033, 0x0e5b7a, 0x6e7488, 0xffc98f, 0.36, 0.25, 0.14, -1],
+    [0.22, 1, 0, 0x03060f, 0x14304a, 0x05090f, 0x9fb4e8, 0x11162a, 0x0a1220, 0.0055, 0.22, 0.22, 0.28, 0.12, 0.92, 0x020a12, 0x0a1e2e, 0x0c1626, 0xb8c8f0, 0.12, -0.35, 0.3, -1],
+    [0.52, 0.55, 0, 0x0c1f33, 0x9a5d55, 0x0d1a24, 0xffb878, 0x4a4a5e, 0x6a4a52, 0.006, 0.55, 0.6, 1.6, 0.3, 1.0, 0x04202e, 0x10465e, 0x5c4c60, 0xffb878, 0.22, -0.42, 0.08, -1],
+    [0.72, 0, 1, 0x0e3f6b, 0xcfe0f0, 0x2a3a33, 0xfff2d0, 0xd8dde8, 0x9fb8cc, 0.003, 1.05, 1.0, 3.8, 0.7, 1.0, 0x063549, 0x0f6f92, 0x86a4b8, 0xffe2a8, 0.4, -0.15, 0.55, -0.8],
+    [1.0, 0, 0, 0x061a2d, 0xd8824f, 0x142530, 0xffd9a4, 0x5e586c, 0x6a5a66, 0.0068, 0.9, 0.95, 3.35, 0.45, 1.06, 0x052033, 0x0e5b7a, 0x6e7488, 0xffc98f, 0.36, 0.25, 0.14, -1],
+  ];
+  const TOD_C1 = new THREE.Color();
+  const TOD_C2 = new THREE.Color();
+  function todSample(phase) {
+    let a = TOD_KEYS[0];
+    let b = TOD_KEYS[TOD_KEYS.length - 1];
+    for (let i = 0; i < TOD_KEYS.length - 1; i++) {
+      if (phase >= TOD_KEYS[i][0] && phase <= TOD_KEYS[i + 1][0]) {
+        a = TOD_KEYS[i];
+        b = TOD_KEYS[i + 1];
+        break;
+      }
+    }
+    const span = b[0] - a[0];
+    const tt = span > 0 ? Math.min(1, Math.max(0, (phase - a[0]) / span)) : 0;
+    const mix = (ai, bi) => a[ai] + (b[bi] - a[ai]) * tt;
+    const mixColor = (ai, bi) => TOD_C1.setHex(a[ai]).lerp(TOD_C2.setHex(b[bi]), tt).getHex();
+    return {
+      night: mix(1, 1),
+      day: mix(2, 2),
+      zenith: mixColor(3, 3),
+      horizon: mixColor(4, 4),
+      ground: mixColor(5, 5),
+      sun: mixColor(6, 6),
+      cloud: mixColor(7, 7),
+      fog: mixColor(8, 8),
+      fogDensity: mix(9, 9),
+      env: mix(10, 10),
+      hemiI: mix(11, 11),
+      sunI: mix(12, 12),
+      fillI: mix(13, 13),
+      exposure: mix(14, 14),
+      wDeep: mixColor(15, 15),
+      wMid: mixColor(16, 16),
+      wSky: mixColor(17, 17),
+      wSun: mixColor(18, 18),
+      foam: mix(19, 19),
+      sunDir: new THREE.Vector3(mix(20, 20), mix(21, 21), mix(22, 22)).normalize(),
+    };
+  }
+
+  function updateTod() {
+    const f = todSample(todPhase);
+    const night = f.night;
+    const day = f.day;
+    const lit = Math.min(1, Math.max(night, 1 - day));
+    todNight = night;
+    todFoam = f.foam / 0.36;
+
+    skyDome.uniforms.uZenith.value.setHex(f.zenith);
+    skyDome.uniforms.uHorizon.value.setHex(f.horizon);
+    skyDome.uniforms.uGround.value.setHex(f.ground);
+    skyDome.uniforms.uSun.value.setHex(f.sun);
+    skyDome.uniforms.uCloud.value.setHex(f.cloud);
+    skyDome.uniforms.uIsNight.value = night > 0.45 ? 1 : 0;
+    skyDome.uniforms.uSunDir.value.copy(f.sunDir);
+
+    scene.fog.color.setHex(f.fog);
+    scene.fog.density = f.fogDensity;
+    scene.environmentIntensity = f.env;
+    hemi.intensity = f.hemiI;
+    sun.intensity = f.sunI;
+    sun.color.setHex(f.sun);
+    sun.position.set(f.sunDir.x * 30, Math.max(2, f.sunDir.y * 30), f.sunDir.z * 30);
+    fill.intensity = f.fillI;
+    renderer.toneMappingExposure = f.exposure;
+
+    waterUniforms.uSun.value.setHex(f.wSun);
+    waterUniforms.uDeep.value.setHex(f.wDeep);
+    waterUniforms.uMid.value.setHex(f.wMid);
+    waterUniforms.uSky.value.setHex(f.wSky);
+    waterUniforms.uFog.value.setHex(f.fog);
+    waterUniforms.uFogDensity.value = f.fogDensity;
+    waterUniforms.uSunDir.value.copy(f.sunDir);
+    waterUniforms.uNight.value = night;
+
+    // Lamps, light pools and point lights follow "lit" (on at dusk, night and
+    // dawn; off during the day).
+    lampHeadMat.color.setHex(lit > 0.5 ? 0xffd98a : 0x7d888f);
+    for (const glow of lampGlows) {
+      glow.material.opacity = glow.userData.baseOpacity * (0.18 + 0.72 * lit);
+    }
+    poolMat.opacity = 0.12 + 0.5 * lit;
+    for (const light of lampLights) light.intensity = lit * (isMobile ? 7 : 11);
+    shopMats.forEach((m, i) => {
+      m.color.setHex(shopBaseColors[i]).multiplyScalar(0.8 + 0.45 * lit);
+    });
+
+    moonGlow.material.opacity = night > 0.3 ? (night - 0.3) * 0.8 : 0;
+    sunGlow.material.opacity = (1 - day) * 0.42 * (1 - 0.75 * night);
+    updateWindows(lit, night);
+  }
+
   /* ---------- Virtual gate ---------- */
   const gateGroup = new THREE.Group();
   scene.add(gateGroup);
@@ -1118,7 +1342,7 @@ export function createActualScene({ canvas, chipsEl, hero, onReady, onContextLos
         if (kept[className] < mobileLimits[className]) kept[className] += 1;
         else hidden = true;
       }
-      const { group, top, length, width, wheels, brakeMat, indicators } = createVehicle(
+      const { group, top, length, width, wheels, brakeMat, indicators, brakeGlows, beams } = createVehicle(
         className,
         PALETTE[colorName] ?? PALETTE.white,
         {
@@ -1152,6 +1376,8 @@ export function createActualScene({ canvas, chipsEl, hero, onReady, onContextLos
         status: "ok",
         statusUntil: 0,
         hidden,
+        brakeGlows,
+        beams,
       };
       if (!hidden) {
         group.position.set(lane.x, 0, startZ);
@@ -1171,10 +1397,21 @@ export function createActualScene({ canvas, chipsEl, hero, onReady, onContextLos
       const chip = document.createElement("div");
       chip.className = "map-chip";
       chip.innerHTML = `<span class="map-chip-badge ${vehicle.className}">${CLASS_META[vehicle.className].initial}</span><span class="map-chip-speed"></span><span class="map-chip-unit">km/h</span><span class="map-chip-dot"></span>`;
-      chip.querySelector(".map-chip-speed").textContent = String(Math.round(vehicle.speed * 3.6));
       chip.style.display = "none";
       chipsEl.appendChild(chip);
-      chips.push({ el: chip, dot: chip.querySelector(".map-chip-dot"), vehicle, half: 46 });
+      chips.push({
+        el: chip,
+        dot: chip.querySelector(".map-chip-dot"),
+        speedEl: chip.querySelector(".map-chip-speed"),
+        vehicle,
+        half: 46,
+        lastKmh: Math.round(vehicle.speed * 3.6),
+        lastX: "",
+        lastY: "",
+        lastDot: "",
+        shown: false,
+      });
+      chip.querySelector(".map-chip-speed").textContent = String(chips[chips.length - 1].lastKmh);
     }
   }
 
@@ -1496,13 +1733,38 @@ export function createActualScene({ canvas, chipsEl, hero, onReady, onContextLos
     for (const chip of chips) {
       const item = selectedByChip.get(chip);
       if (!item) {
-        chip.el.style.display = "none";
+        if (chip.shown) {
+          chip.shown = false;
+          chip.el.style.display = "none";
+        }
         continue;
       }
-      chip.el.style.display = "inline-flex";
-      chip.el.style.left = `${item.sx.toFixed(1)}px`;
-      chip.el.style.top = `${item.sy.toFixed(1)}px`;
-      chip.dot.className = `map-chip-dot ${statusColor[chip.vehicle.status] || "ok"}`;
+      // Keep the simulated speed live and only touch the DOM when something
+      // actually changed (position, speed or status dot).
+      const kmh = Math.round(chip.vehicle.speed * 3.6);
+      if (chip.lastKmh !== kmh) {
+        chip.lastKmh = kmh;
+        chip.speedEl.textContent = String(kmh);
+      }
+      if (!chip.shown) {
+        chip.shown = true;
+        chip.el.style.display = "inline-flex";
+      }
+      const left = `${item.sx.toFixed(1)}px`;
+      const top = `${item.sy.toFixed(1)}px`;
+      if (chip.lastX !== left) {
+        chip.lastX = left;
+        chip.el.style.left = left;
+      }
+      if (chip.lastY !== top) {
+        chip.lastY = top;
+        chip.el.style.top = top;
+      }
+      const dotClass = `map-chip-dot ${statusColor[chip.vehicle.status] || "ok"}`;
+      if (chip.lastDot !== dotClass) {
+        chip.lastDot = dotClass;
+        chip.dot.className = dotClass;
+      }
     }
   }
 
@@ -1541,24 +1803,32 @@ export function createActualScene({ canvas, chipsEl, hero, onReady, onContextLos
   const pointer = { x: 0, y: 0, tx: 0, ty: 0 };
 
   function applyCamera(drift = 0) {
-    const aspect = camera.aspect;
-    const compact = aspect < 1.4;
-    const pos = compact ? CAM_COMPACT_POS : CAM_POS;
-    const target = compact ? CAM_COMPACT_TARGET : CAM_TARGET;
+    const compact = camera.aspect < 1.4;
+    const preset = CAM_PRESETS[camIndex];
+    const targetPos = compact ? preset.compactPos : preset.pos;
+    const targetTarget = compact ? preset.compactTarget : preset.target;
+    const ease = Math.min(1, 0.035 + drift * 0.02);
+    camPos.lerp(targetPos, ease);
+    camTarget.lerp(targetTarget, ease);
     camera.position.set(
-      pos.x + pointer.x * 0.9 + drift * 0.25,
-      pos.y - pointer.y * 0.35,
-      pos.z + pointer.x * 0.3,
+      camPos.x + pointer.x * 0.9 + drift * 0.25,
+      camPos.y - pointer.y * 0.35,
+      camPos.z + pointer.x * 0.3,
     );
     camera.lookAt(
-      target.x + pointer.x * 0.4 + drift * 0.25,
-      target.y - pointer.y * 0.15,
-      target.z,
+      camTarget.x + pointer.x * 0.4 + drift * 0.25,
+      camTarget.y - pointer.y * 0.15,
+      camTarget.z,
     );
+  }
+
+  function setCamera(index) {
+    camIndex = ((index % CAM_PRESETS.length) + CAM_PRESETS.length) % CAM_PRESETS.length;
   }
 
   let labelsOn = true;
   let lastHud = 0;
+  let lastTodNow = 0;
 
   function syncLabels() {
     chipsEl?.classList.toggle("is-off", !labelsOn);
@@ -1598,11 +1868,14 @@ export function createActualScene({ canvas, chipsEl, hero, onReady, onContextLos
     captureMode,
     fov: { wide: 38, medium: 44, narrow: 50 },
     pixelRatioCap: (width) =>
-      Math.min(window.devicePixelRatio || 1, width < 700 ? 1.3 : 1.7),
+      captureMode ? 1.7 : qualityPixelRatioCap(qualityState.profile, width),
     onResize: (w) => {
       viewWidth = w;
       chipCountLimit = w < 700 ? 3 : 5;
       blockerCacheAt = 0;
+      postfx.setProfile(
+        captureMode ? "high" : postfxProfileFor(qualityState.profile, w),
+      );
       applyCamera(0);
     },
     tick: (delta) => {
@@ -1629,12 +1902,25 @@ export function createActualScene({ canvas, chipsEl, hero, onReady, onContextLos
         w.armL.rotation.x = -stride * 0.36;
         w.armR.rotation.x = stride * 0.36;
       }
+
       // Animated sky, sea shader time + shoreline foam and bobbing boats
       skyDome.uniforms.uTime.value = simTime;
       waterUniforms.uTime.value = simTime;
-      foamMat.opacity = 0.32 + Math.sin(simTime * 0.8) * 0.12;
-      foamMat2.opacity = 0.16 + Math.sin(simTime * 0.8 + 1.7) * 0.08;
+      foamMat.opacity = (0.32 + Math.sin(simTime * 0.8) * 0.12) * todFoam;
+      foamMat2.opacity = (0.16 + Math.sin(simTime * 0.8 + 1.7) * 0.08) * todFoam;
       foam2.position.x = SEA_X - 1.15 + Math.sin(simTime * 0.55) * 0.2;
+      // Night boost for headlight beams and brake glow sprites
+      for (const vehicle of vehicles) {
+        if (vehicle.hidden) continue;
+        const beamOpacity = 0.36 * (1 + todNight * 0.85);
+        for (const beam of vehicle.beams) beam.material.opacity = beamOpacity;
+        const braking = vehicle.speed < vehicle.baseSpeed - 0.6 || vehicle.status === "cross";
+        for (const glow of vehicle.brakeGlows) {
+          const base = glow.userData.baseOpacity || 0.7;
+          glow.visible = braking || todNight > 0.55;
+          glow.material.opacity = braking ? base * 1.35 : base * 0.8 * todNight;
+        }
+      }
       for (const boat of boats) {
         boat.group.position.y = boat.baseY + Math.sin(simTime * 0.7 + boat.phase) * 0.045;
         boat.group.rotation.z = Math.sin(simTime * 0.55 + boat.phase) * 0.035;
@@ -1648,6 +1934,13 @@ export function createActualScene({ canvas, chipsEl, hero, onReady, onContextLos
     },
     render: (delta) => postfx.render(scene, camera, simTime, delta),
     afterFrame: (now) => {
+      // Day/night cycle in real time (not the frame-clamped delta, so it
+      // stays accurate even on slow devices); frozen during captures.
+      if (!captureMode && lastTodNow > 0) {
+        todPhase = (todPhase + (now - lastTodNow) / (TOD_CYCLE * 1000)) % 1;
+      }
+      lastTodNow = now;
+      updateTod();
       updateChips();
       updateOverlay();
       if (now - lastHud > 250) {
@@ -1660,6 +1953,7 @@ export function createActualScene({ canvas, chipsEl, hero, onReady, onContextLos
   });
 
   prewarm(12);
+  updateTod();
   updateHud();
   syncLabels();
   applyCamera(0);
@@ -1683,6 +1977,18 @@ export function createActualScene({ canvas, chipsEl, hero, onReady, onContextLos
     setGate(value) {
       gateGroup.visible = Boolean(value);
       runtime.invalidate();
+    },
+    setCamera(index) {
+      setCamera(index);
+      runtime.invalidate();
+    },
+    setQuality(profile) {
+      runtime.setPixelRatioCap((w) =>
+        captureMode ? 1.7 : qualityPixelRatioCap(profile, w),
+      );
+      postfx.setProfile(
+        captureMode ? "high" : postfxProfileFor(profile, viewWidth || window.innerWidth),
+      );
     },
     destroy() {
       runtime.destroy();

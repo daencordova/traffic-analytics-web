@@ -18,6 +18,16 @@ import { createEnvMap, createSkyDome, normalMapFromCanvas } from "./scene-env.js
 import { createTrackingOverlay } from "./scene-overlay.js";
 import { createSceneRuntime } from "./scene-runtime.js";
 import { createPostFX } from "./scene-postfx.js";
+import { postfxProfileFor, qualityPixelRatioCap, qualityState } from "./scene-quality.js";
+
+/* Deterministic procedural textures are generated once and reused when the
+   scene is recreated (concept is discarded on every switch). Three re-uploads
+   canvas textures to a fresh context automatically. */
+const texCache = new Map();
+function cachedTexture(key, make) {
+  if (!texCache.has(key)) texCache.set(key, make());
+  return texCache.get(key);
+}
 
 export function createConceptScene({ canvas, chipsEl, hero, onReady, onContextLost }) {
   const params = new URLSearchParams(window.location.search);
@@ -73,6 +83,7 @@ export function createConceptScene({ canvas, chipsEl, hero, onReady, onContextLo
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = 1.12;
   const useShadows = !isMobile;
+  const shadowSize = isMobile ? 0 : window.innerWidth < 1024 ? 1024 : 2048;
   if (useShadows) {
     renderer.shadowMap.enabled = true;
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
@@ -103,7 +114,7 @@ export function createConceptScene({ canvas, chipsEl, hero, onReady, onContextLo
   scene.environmentIntensity = 0.85;
 
   /* ---------- Ground / road textures ---------- */
-  const asphaltTex = canvasTexture(
+  const asphaltTex = cachedTexture("concept-asphalt", () => canvasTexture(
     256,
     256,
     (ctx, w, h) => {
@@ -132,9 +143,9 @@ export function createConceptScene({ canvas, chipsEl, hero, onReady, onContextLo
       }
     },
     [10, 10],
-  );
+  ));
 
-  const sidewalkTex = canvasTexture(
+  const sidewalkTex = cachedTexture("concept-sidewalk", () => canvasTexture(
     128,
     128,
     (ctx, w, h) => {
@@ -155,9 +166,9 @@ export function createConceptScene({ canvas, chipsEl, hero, onReady, onContextLo
       ctx.stroke();
     },
     [14, 14],
-  );
+  ));
 
-  const poolTex = canvasTexture(
+  const poolTex = cachedTexture("concept-pool", () => canvasTexture(
     128,
     128,
     (ctx, w, h) => {
@@ -169,13 +180,37 @@ export function createConceptScene({ canvas, chipsEl, hero, onReady, onContextLo
       ctx.fillRect(0, 0, w, h);
     },
     [1, 1],
-  );
+  ));
 
   /* ---------- Camera ---------- */
-  const CAM_POS = new THREE.Vector3(18.4, 8.6, 24.6);
-  const CAM_TARGET = new THREE.Vector3(-2.2, 2.0, -2.2);
-  const CAM_COMPACT_POS = new THREE.Vector3(20.0, 12.4, 29.5);
-  const CAM_COMPACT_TARGET = new THREE.Vector3(0.0, 1.2, -1.4);
+  // Three CCTV-style presets: default corner view, overhead view and a
+  // street-level pedestrian angle. Transitions are eased in applyCamera().
+  const CAM_PRESETS = [
+    {
+      name: "Cruce",
+      pos: new THREE.Vector3(18.4, 8.6, 24.6),
+      target: new THREE.Vector3(-2.2, 2.0, -2.2),
+      compactPos: new THREE.Vector3(20.0, 12.4, 29.5),
+      compactTarget: new THREE.Vector3(0.0, 1.2, -1.4),
+    },
+    {
+      name: "Cenital",
+      pos: new THREE.Vector3(0.6, 33.0, -4.5),
+      target: new THREE.Vector3(0.0, 0.0, -7.0),
+      compactPos: new THREE.Vector3(0.6, 35.0, -1.5),
+      compactTarget: new THREE.Vector3(0.0, 0.0, -7.0),
+    },
+    {
+      name: "Peatón",
+      pos: new THREE.Vector3(13.8, 2.5, 13.2),
+      target: new THREE.Vector3(-0.8, 1.4, -5.8),
+      compactPos: new THREE.Vector3(12.8, 2.7, 11.8),
+      compactTarget: new THREE.Vector3(0.0, 1.2, -5.2),
+    },
+  ];
+  let camIndex = 0;
+  const camPos = CAM_PRESETS[0].pos.clone();
+  const camTarget = CAM_PRESETS[0].target.clone();
   const camera = new THREE.PerspectiveCamera(37, 16 / 9, 0.1, 260);
   const trackingCanvas = sceneEl.querySelector("[data-scene-tracking]");
   const overlay = trackingCanvas
@@ -183,7 +218,10 @@ export function createConceptScene({ canvas, chipsEl, hero, onReady, onContextLo
     : null;
   const postfx = createPostFX(renderer, {
     enabled: true,
-    supports: () => window.innerWidth >= 1024,
+    supports: () => postfxProfileFor(qualityState.profile, window.innerWidth) !== "off",
+    profile: captureMode
+      ? "high"
+      : postfxProfileFor(qualityState.profile, window.innerWidth),
     bloom: 0.68,
     threshold: 0.6,
   });
@@ -198,7 +236,7 @@ export function createConceptScene({ canvas, chipsEl, hero, onReady, onContextLo
   scene.add(keyLight.target);
   if (useShadows) {
     keyLight.castShadow = true;
-    keyLight.shadow.mapSize.set(2048, 2048);
+    keyLight.shadow.mapSize.set(shadowSize, shadowSize);
     const sc = keyLight.shadow.camera;
     sc.left = -30;
     sc.right = 30;
@@ -246,7 +284,7 @@ export function createConceptScene({ canvas, chipsEl, hero, onReady, onContextLo
 
   /* ---------- Ground, roads, sidewalks ---------- */
   plane(scene, 260, 260, mat(0x1b222e, 0.98, 0.0), 0, -0.07, -20);
-  const asphaltNormal = normalMapFromCanvas(
+  const asphaltNormal = cachedTexture("concept-asphalt-normal", () => normalMapFromCanvas(
     renderer,
     (ctx, w, h) => {
       ctx.fillStyle = "#808080";
@@ -257,9 +295,10 @@ export function createConceptScene({ canvas, chipsEl, hero, onReady, onContextLo
         ctx.fillRect(rnd() * w, rnd() * h, 1 + rnd() * 2, 1 + rnd() * 2);
       }
     },
-    256,
-    1.5,
-    [10, 10],
+      256,
+      1.5,
+      [10, 10],
+    ),
   );
   const roadMat = new THREE.MeshStandardMaterial({
     map: asphaltTex,
@@ -856,7 +895,7 @@ export function createConceptScene({ canvas, chipsEl, hero, onReady, onContextLo
   const activeVehicles = [];
 
   vehicleDefs.forEach((def, index) => {
-    const { group, top, length, width, wheels, brakeMat } = createVehicle(
+    const { group, top, length, width, wheels, brakeMat, brakeGlows } = createVehicle(
       def.kind,
       PALETTE[def.color] ?? PALETTE.white,
       {
@@ -892,6 +931,7 @@ export function createConceptScene({ canvas, chipsEl, hero, onReady, onContextLo
       stageCycle: -1,
       leader: null,
       chip: null,
+      brakeGlows,
     };
     if (!hidden) {
       activeVehicles.push(vehicle);
@@ -932,6 +972,84 @@ export function createConceptScene({ canvas, chipsEl, hero, onReady, onContextLo
   }
   for (const v of activeVehicles) syncVehicleMesh(v);
 
+  /* ---------- Rain (optional, simulated, toggleable) ---------- */
+  const RAIN_AREA = { x: 34, z: 34, top: 26 };
+  const RAIN_COUNT = isMobile ? 220 : 700;
+  const SPLASH_COUNT = isMobile ? 60 : 160;
+  const rainGroup = new THREE.Group();
+  rainGroup.visible = false;
+  scene.add(rainGroup);
+
+  const rainTex = cachedTexture("concept-rain-streak", () =>
+    canvasTexture(8, 64, (ctx, w, h) => {
+      const g = ctx.createLinearGradient(0, 0, 0, h);
+      g.addColorStop(0, "rgba(190,215,255,0)");
+      g.addColorStop(0.55, "rgba(190,215,255,0.85)");
+      g.addColorStop(1, "rgba(190,215,255,0)");
+      ctx.fillStyle = g;
+      ctx.fillRect(0, 0, w, h);
+    }),
+  );
+  const splashTex = cachedTexture("concept-rain-splash", () =>
+    canvasTexture(16, 16, (ctx, w, h) => {
+      const g = ctx.createRadialGradient(w / 2, h / 2, 0, w / 2, h / 2, w / 2);
+      g.addColorStop(0, "rgba(200,224,255,0.9)");
+      g.addColorStop(0.55, "rgba(160,195,240,0.35)");
+      g.addColorStop(1, "rgba(140,180,230,0)");
+      ctx.fillStyle = g;
+      ctx.fillRect(0, 0, w, h);
+    }),
+  );
+
+  {
+    const positions = new Float32Array(RAIN_COUNT * 3);
+    for (let i = 0; i < RAIN_COUNT; i++) {
+      positions[i * 3] = (rnd() - 0.5) * RAIN_AREA.x;
+      positions[i * 3 + 1] = rnd() * RAIN_AREA.top;
+      positions[i * 3 + 2] = -14 + (rnd() - 0.5) * RAIN_AREA.z;
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute("position", new THREE.BufferAttribute(positions, 3));
+    const mat = new THREE.PointsMaterial({
+      map: rainTex,
+      color: 0xbfd4ff,
+      transparent: true,
+      opacity: 0.42,
+      size: 0.6,
+      sizeAttenuation: true,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+    const points = new THREE.Points(geo, mat);
+    points.frustumCulled = false;
+    rainGroup.add(points);
+    rainGroup.userData.rainPoints = points;
+    rainGroup.userData.rainMat = mat;
+  }
+  {
+    const positions = new Float32Array(SPLASH_COUNT * 3);
+    for (let i = 0; i < SPLASH_COUNT; i++) {
+      positions[i * 3] = (rnd() - 0.5) * RAIN_AREA.x * 0.92;
+      positions[i * 3 + 1] = 0.06;
+      positions[i * 3 + 2] = -14 + (rnd() - 0.5) * RAIN_AREA.z * 0.92;
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute("position", new THREE.BufferAttribute(positions, 3));
+    const mat = new THREE.PointsMaterial({
+      map: splashTex,
+      color: 0x9fc0e8,
+      transparent: true,
+      opacity: 0.32,
+      size: 0.3,
+      sizeAttenuation: true,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+    const points = new THREE.Points(geo, mat);
+    rainGroup.add(points);
+    rainGroup.userData.splashMat = mat;
+  }
+
   /* ---------- Chips (vehicles + pedestrians) ---------- */
   const chips = [];
   const eventChips = {};
@@ -967,7 +1085,19 @@ export function createConceptScene({ canvas, chipsEl, hero, onReady, onContextLo
       }
       chip.style.display = "none";
       chipsEl.appendChild(chip);
-      v.chip = { el: chip, dot, primary, unit, entity: v, type: "vehicle", half: isEvent ? 65 : 44 };
+      v.chip = {
+        el: chip,
+        dot,
+        primary,
+        unit,
+        entity: v,
+        type: "vehicle",
+        half: isEvent ? 65 : 44,
+        lastKmh: v.event ? null : Math.round(v.cruise * 3.6),
+        lastX: "",
+        lastY: "",
+        shown: false,
+      };
       if (v.event) eventChips[v.event] = chip;
       chips.push(v.chip);
     }
@@ -985,6 +1115,9 @@ export function createConceptScene({ canvas, chipsEl, hero, onReady, onContextLo
         entity: ped,
         type: "ped",
         half: 76,
+        lastX: "",
+        lastY: "",
+        shown: false,
       };
       chips.push(ped.chip);
     }
@@ -1184,6 +1317,11 @@ export function createConceptScene({ canvas, chipsEl, hero, onReady, onContextLo
     if (v.brakeMat) {
       const braking = v.speed < v.cruise * 0.7 || v.speed < 1.2;
       v.brakeMat.color.setHex(braking ? 0xff6a58 : 0xc92a22);
+      for (const glow of v.brakeGlows) {
+        const base = glow.userData.baseOpacity || 0.7;
+        glow.visible = braking;
+        glow.material.opacity = braking ? base * 1.35 : 0;
+      }
     }
     syncVehicleMesh(v);
   }
@@ -1375,12 +1513,35 @@ export function createConceptScene({ canvas, chipsEl, hero, onReady, onContextLo
     for (const chip of chips) {
       const item = chosen.get(chip);
       if (!item) {
-        chip.el.style.display = "none";
+        if (chip.shown) {
+          chip.shown = false;
+          chip.el.style.display = "none";
+        }
         continue;
       }
-      chip.el.style.display = "inline-flex";
-      chip.el.style.left = `${item.sx.toFixed(1)}px`;
-      chip.el.style.top = `${item.sy.toFixed(1)}px`;
+      // Live simulated speed for ordinary vehicles; only write to the DOM
+      // when the position, speed or state actually changed.
+      if (chip.type === "vehicle" && !chip.entity.event && chip.lastKmh !== null) {
+        const kmh = Math.round(chip.entity.speed * 3.6);
+        if (chip.lastKmh !== kmh) {
+          chip.lastKmh = kmh;
+          chip.primary.textContent = String(kmh);
+        }
+      }
+      if (!chip.shown) {
+        chip.shown = true;
+        chip.el.style.display = "inline-flex";
+      }
+      const left = `${item.sx.toFixed(1)}px`;
+      const top = `${item.sy.toFixed(1)}px`;
+      if (chip.lastX !== left) {
+        chip.lastX = left;
+        chip.el.style.left = left;
+      }
+      if (chip.lastY !== top) {
+        chip.lastY = top;
+        chip.el.style.top = top;
+      }
       if (chip.type === "ped") {
         const walking = chip.entity.walking;
         let count = 0;
@@ -1401,20 +1562,27 @@ export function createConceptScene({ canvas, chipsEl, hero, onReady, onContextLo
   const pointer = { x: 0, y: 0, tx: 0, ty: 0 };
 
   function applyCamera(drift = 0) {
-    const aspect = camera.aspect;
-    const compact = aspect < 1.4;
-    const pos = compact ? CAM_COMPACT_POS : CAM_POS;
-    const target = compact ? CAM_COMPACT_TARGET : CAM_TARGET;
+    const compact = camera.aspect < 1.4;
+    const preset = CAM_PRESETS[camIndex];
+    const targetPos = compact ? preset.compactPos : preset.pos;
+    const targetTarget = compact ? preset.compactTarget : preset.target;
+    const ease = Math.min(1, 0.035 + drift * 0.02);
+    camPos.lerp(targetPos, ease);
+    camTarget.lerp(targetTarget, ease);
     camera.position.set(
-      pos.x + pointer.x * 0.85 + drift * 0.22,
-      pos.y - pointer.y * 0.3,
-      pos.z + pointer.x * 0.3,
+      camPos.x + pointer.x * 0.85 + drift * 0.22,
+      camPos.y - pointer.y * 0.3,
+      camPos.z + pointer.x * 0.3,
     );
     camera.lookAt(
-      target.x + pointer.x * 0.35 + drift * 0.22,
-      target.y - pointer.y * 0.12,
-      target.z,
+      camTarget.x + pointer.x * 0.35 + drift * 0.22,
+      camTarget.y - pointer.y * 0.12,
+      camTarget.z,
     );
+  }
+
+  function setCamera(index) {
+    camIndex = ((index % CAM_PRESETS.length) + CAM_PRESETS.length) % CAM_PRESETS.length;
   }
 
   let labelsOn = true;
@@ -1463,19 +1631,24 @@ export function createConceptScene({ canvas, chipsEl, hero, onReady, onContextLo
     captureMode,
     fov: { wide: 37, medium: 44, narrow: 50 },
     pixelRatioCap: (width) =>
-      captureMode
-        ? Math.min(window.devicePixelRatio || 1, 1.5)
-        : Math.min(window.devicePixelRatio || 1, width < 700 ? 1.3 : 1.65),
+      captureMode ? 1.5 : qualityPixelRatioCap(qualityState.profile, width),
     onResize: (w) => {
       viewWidth = w;
       chipCountLimit = w < 700 ? 3 : 5;
       blockerCacheAt = 0;
+      postfx.setProfile(
+        captureMode ? "high" : postfxProfileFor(qualityState.profile, w),
+      );
       applyCamera(0);
     },
     tick: (delta) => {
       skyDome.uniforms.uTime.value = simTime + delta;
       stepSim(delta);
       updateAlertMarkers();
+      if (rainGroup.visible) {
+        rainGroup.userData.rainPoints.position.y = -((simTime * 26) % RAIN_AREA.top);
+        rainGroup.userData.splashMat.opacity = 0.24 + 0.12 * Math.sin(simTime * 27.0);
+      }
       for (const palm of palms) {
         palm.crown.rotation.z = Math.sin(simTime * 1.05 + palm.phase) * 0.04;
         palm.crown.rotation.x = Math.sin(simTime * 0.8 + palm.phase * 1.5) * 0.026;
@@ -1522,6 +1695,22 @@ export function createConceptScene({ canvas, chipsEl, hero, onReady, onContextLo
     setGate(value) {
       // Concept scene has no virtual gate; the control is hidden for this scene.
       void value;
+    },
+    setRain(value) {
+      rainGroup.visible = Boolean(value);
+      runtime.invalidate();
+    },
+    setCamera(index) {
+      setCamera(index);
+      runtime.invalidate();
+    },
+    setQuality(profile) {
+      runtime.setPixelRatioCap((w) =>
+        captureMode ? 1.5 : qualityPixelRatioCap(profile, w),
+      );
+      postfx.setProfile(
+        captureMode ? "high" : postfxProfileFor(profile, viewWidth || window.innerWidth),
+      );
     },
     destroy() {
       runtime.destroy();

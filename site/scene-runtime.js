@@ -22,6 +22,7 @@ export function createSceneRuntime({
 }) {
   let viewWidth = 1;
   let viewHeight = 1;
+  let prCap = pixelRatioCap;
   let pixelRatio = pixelRatioCap(1);
   let started = false;
   let active = false;
@@ -43,7 +44,7 @@ export function createSceneRuntime({
     camera.aspect = aspect;
     camera.fov = compact ? (aspect < 1.05 ? fov.narrow : fov.medium) : fov.wide;
     camera.updateProjectionMatrix();
-    pixelRatio = pixelRatioCap(viewWidth);
+    pixelRatio = prCap(viewWidth);
     renderer.setPixelRatio(pixelRatio);
     renderer.setSize(viewWidth, viewHeight, false);
     renderDirty = true;
@@ -95,7 +96,7 @@ export function createSceneRuntime({
     adaptFrames = 0;
     adaptTime = 0;
     const floor = viewWidth < 700 ? 0.82 : 1.0;
-    const ceiling = pixelRatioCap(viewWidth);
+    const ceiling = prCap(viewWidth);
     if (avg > 0.032 && pixelRatio > floor) {
       pixelRatio = Math.max(floor, +(pixelRatio - 0.18).toFixed(2));
       renderer.setPixelRatio(pixelRatio);
@@ -163,6 +164,15 @@ export function createSceneRuntime({
     },
     getSize() {
       return { width: viewWidth, height: viewHeight, pixelRatio };
+    },
+    setPixelRatioCap(fn) {
+      if (disposed || typeof fn !== "function") return;
+      prCap = fn;
+      if (viewWidth > 1) {
+        pixelRatio = prCap(viewWidth);
+        renderer.setPixelRatio(pixelRatio);
+        renderDirty = true;
+      }
     },
     resize,
     destroy() {

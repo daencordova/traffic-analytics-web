@@ -111,7 +111,8 @@
     <section class="hero" id="inicio" aria-label="Presentación de Traffic Analytics">
       <div class="hero-stage" tabindex="0" role="group" aria-label="Escena 3D ilustrativa. Pulsa Espacio para pausar o reanudar la animación.">
         <div class="hero-scene is-active" data-scene="actual">
-          <img class="hero-fallback" data-scene-fallback src="assets/img/hero-3d-poster.webp" alt="Escena 3D ilustrativa de una avenida costera al atardecer con vehículos, cajas de seguimiento, una puerta virtual y un HUD de tráfico simulado; no es una grabación real.">
+          <img class="hero-fallback" data-scene-fallback src="assets/img/hero-3d-poster.webp" fetchpriority="high" alt="Escena 3D ilustrativa de una avenida costera al atardecer con vehículos, cajas de seguimiento, una puerta virtual y un HUD de tráfico simulado; no es una grabación real.">
+          <span class="scene-loading" role="status">Cargando escena…</span>
           <canvas class="hero-canvas" data-scene-canvas role="img" aria-label="Escena 3D ilustrativa de una avenida costera con vehículos clasificados, cajas de seguimiento, una puerta virtual y un HUD de tráfico simulado"></canvas>
           <canvas class="scene-tracking" data-scene-tracking aria-hidden="true"></canvas>
           <div class="scene-chips" data-scene-chips aria-hidden="true"></div>
@@ -119,6 +120,7 @@
 
         <div class="hero-scene" data-scene="concept" aria-hidden="true">
           <img class="hero-fallback" src="assets/img/hero-concept-poster.webp" alt="Escena conceptual ilustrativa, aún no implementada, de un cruce urbano nocturno con semáforos, peatones y vehículos con alertas simuladas de velocidad, luz roja, casco y placas." loading="lazy">
+          <span class="scene-loading" role="status">Cargando escena…</span>
           <canvas class="hero-canvas" data-scene-canvas role="img" aria-label="Escena conceptual ilustrativa, aún no implementada, de un cruce urbano con semáforos, peatones y vehículos con alertas simuladas"></canvas>
           <canvas class="scene-tracking" data-scene-tracking aria-hidden="true"></canvas>
           <div class="scene-chips" data-scene-chips aria-hidden="true"></div>
@@ -250,12 +252,19 @@
             <button type="button" class="scene-btn" data-control="boxes" aria-pressed="true" title="Mostrar u ocultar las cajas de seguimiento, anclas y estelas">Cajas</button>
             <button type="button" class="scene-btn" data-control="gate" aria-pressed="true" title="Mostrar u ocultar la puerta virtual">Puerta</button>
             <button type="button" class="scene-btn" data-control="pause" aria-pressed="false" aria-keyshortcuts="Space" title="Pausar o reanudar la animación (Espacio sobre la escena)">Pausar</button>
+            <button type="button" class="scene-btn" data-control="camera" title="Cambiar el ángulo de cámara de la escena">Cámara 1/3</button>
+            <button type="button" class="scene-btn" data-control="quality" title="Cambiar la calidad gráfica (Auto, Calidad o Rendimiento)">Calidad: Auto</button>
+            <button type="button" class="scene-btn" data-control="sound" aria-pressed="false" title="Activar o silenciar el sonido ambiente">Sonido</button>
           </div>
           <div class="scene-controls" data-scene-controls data-controls="concept" role="group" aria-label="Controles de la escena conceptual" hidden>
             <span class="scene-paused-badge" data-paused-badge role="status" hidden>En pausa</span>
             <button type="button" class="scene-btn" data-control="labels" aria-pressed="true" title="Mostrar u ocultar las etiquetas de vehículos y peatones">Etiquetas</button>
             <button type="button" class="scene-btn" data-control="boxes" aria-pressed="true" title="Mostrar u ocultar las cajas de seguimiento">Cajas</button>
             <button type="button" class="scene-btn" data-control="pause" aria-pressed="false" aria-keyshortcuts="Space" title="Pausar o reanudar la animación (Espacio sobre la escena)">Pausar</button>
+            <button type="button" class="scene-btn" data-control="rain" aria-pressed="false" title="Mostrar u ocultar la lluvia simulada">Lluvia</button>
+            <button type="button" class="scene-btn" data-control="camera" title="Cambiar el ángulo de cámara de la escena">Cámara 1/3</button>
+            <button type="button" class="scene-btn" data-control="quality" title="Cambiar la calidad gráfica (Auto, Calidad o Rendimiento)">Calidad: Auto</button>
+            <button type="button" class="scene-btn" data-control="sound" aria-pressed="false" title="Activar o silenciar el sonido ambiente">Sonido</button>
           </div>
         </div>
       </div>
@@ -288,7 +297,7 @@
       </div>
     </div>
     <div class="container footer-bottom">
-      <span>© 2026 Traffic Analytics · Hecho en Venezuela</span>
+      <span>© <span data-year>2026</span> Traffic Analytics · Hecho en Venezuela</span>
       <span>100 % local · Sin nube ni GPU</span>
     </div>
   </footer>
