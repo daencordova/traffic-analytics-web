@@ -1,6 +1,10 @@
 {
   "name": "traffic-analytics-web-tooling",
   "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22.13.0"
+  },
   "description": "Dev-only lint/audit tooling for the static Traffic Analytics landing page.",
   "scripts": {
     "lint:js": "eslint site/script.js site/scene.js site/scene-actual.js site/scene-concept.js site/scene-env.js site/scene-overlay.js site/scene-runtime.js site/scene-theme.js site/scene-vehicles.js",
@@ -11,10 +15,10 @@
   },
   "devDependencies": {
     "@eslint/js": "^9.15.0",
-    "@lhci/cli": "^0.14.0",
+    "@lhci/cli": "^0.18.0",
     "eslint": "^9.15.0",
     "globals": "^15.12.0",
     "html-validate": "^8.0.0",
-    "pa11y": "^8.0.0"
+    "pa11y": "^10.0.0"
   }
 }

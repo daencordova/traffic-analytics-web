@@ -174,7 +174,6 @@ const helmetMat = () =>
   );
 
 const headLampMat = new THREE.MeshBasicMaterial({ color: 0xfff2c8, toneMapped: false });
-const tailLampMat = new THREE.MeshBasicMaterial({ color: 0xff4136, toneMapped: false });
 const signLampMat = new THREE.MeshBasicMaterial({ color: 0xffb648, toneMapped: false });
 
 const unitBox = new THREE.BoxGeometry(1, 1, 1);

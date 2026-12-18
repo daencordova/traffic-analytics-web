@@ -93,74 +93,6 @@ export function createConceptScene({ canvas, chipsEl, hero, onReady, onContextLo
     return tex;
   }
 
-  /* ---------- Sky ---------- */
-  function makeSkyTexture() {
-    const c = document.createElement("canvas");
-    c.width = 1024;
-    c.height = 512;
-    const ctx = c.getContext("2d");
-    const grad = ctx.createLinearGradient(0, 0, 0, 512);
-    grad.addColorStop(0, "#040817");
-    grad.addColorStop(0.2, "#0c1734");
-    grad.addColorStop(0.38, "#1d2c58");
-    grad.addColorStop(0.52, "#454074");
-    grad.addColorStop(0.61, "#96597a");
-    grad.addColorStop(0.67, "#e08a6c");
-    grad.addColorStop(0.7, "#f7b47c");
-    grad.addColorStop(0.725, "#c46f66");
-    grad.addColorStop(0.76, "#4b3654");
-    grad.addColorStop(0.85, "#1b1c34");
-    grad.addColorStop(1, "#0c0e1c");
-    ctx.fillStyle = grad;
-    ctx.fillRect(0, 0, 1024, 512);
-
-    const soft = (x, y, rx, ry, color) => {
-      ctx.save();
-      ctx.translate(x, y);
-      ctx.scale(rx / 60, ry / 60);
-      const g = ctx.createRadialGradient(0, 0, 0, 0, 0, 60);
-      g.addColorStop(0, color);
-      g.addColorStop(0.55, color.replace(/[\d.]+\)$/, "0.18)"));
-      g.addColorStop(1, "rgba(0,0,0,0)");
-      ctx.fillStyle = g;
-      ctx.beginPath();
-      ctx.arc(0, 0, 60, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.restore();
-    };
-    for (let i = 0; i < 18; i++) {
-      soft(rnd() * 1024, 24 + rnd() * 150, 70 + rnd() * 150, 6 + rnd() * 12, `rgba(12,22,52,${0.4 + rnd() * 0.25})`);
-    }
-    for (let i = 0; i < 20; i++) {
-      soft(rnd() * 1024, 262 + rnd() * 46, 80 + rnd() * 170, 4 + rnd() * 8, `rgba(255,150,116,${0.24 + rnd() * 0.26})`);
-    }
-    for (let i = 0; i < 10; i++) {
-      soft(rnd() * 1024, 236 + rnd() * 36, 90 + rnd() * 140, 5 + rnd() * 7, "rgba(38,34,66,0.6)");
-    }
-    // Low sun glow behind the skyline
-    const sx = 455;
-    const sy = 338;
-    const halo = ctx.createRadialGradient(sx, sy, 4, sx, sy, 250);
-    halo.addColorStop(0, "rgba(255,226,178,0.95)");
-    halo.addColorStop(0.16, "rgba(255,168,108,0.6)");
-    halo.addColorStop(0.45, "rgba(240,110,100,0.22)");
-    halo.addColorStop(1, "rgba(240,100,100,0)");
-    ctx.fillStyle = halo;
-    ctx.fillRect(0, 80, 1024, 432);
-    const disc = ctx.createRadialGradient(sx, sy, 0, sx, sy, 26);
-    disc.addColorStop(0, "#fff1d2");
-    disc.addColorStop(0.5, "#ffbb7a");
-    disc.addColorStop(1, "rgba(255,150,100,0)");
-    ctx.fillStyle = disc;
-    ctx.beginPath();
-    ctx.arc(sx, sy, 26, 0, Math.PI * 2);
-    ctx.fill();
-
-    const tex = new THREE.CanvasTexture(c);
-    tex.colorSpace = THREE.SRGBColorSpace;
-    tex.wrapS = tex.wrapT = THREE.ClampToEdgeWrapping;
-    return tex;
-  }
 
   const scene = new THREE.Scene();
   const skyDome = createSkyDome("concept", 200);
@@ -313,7 +245,7 @@ export function createConceptScene({ canvas, chipsEl, hero, onReady, onContextLo
   }
 
   /* ---------- Ground, roads, sidewalks ---------- */
-  const ground = plane(scene, 260, 260, mat(0x1b222e, 0.98, 0.0), 0, -0.07, -20);
+  plane(scene, 260, 260, mat(0x1b222e, 0.98, 0.0), 0, -0.07, -20);
   const asphaltNormal = normalMapFromCanvas(
     renderer,
     (ctx, w, h) => {
@@ -338,8 +270,8 @@ export function createConceptScene({ canvas, chipsEl, hero, onReady, onContextLo
     metalness: 0.18,
     envMapIntensity: 1.25,
   });
-  const ewRoad = plane(scene, 116, ROAD_HALF * 2, roadMat, 0, 0, 0);
-  const nsRoad = plane(scene, ROAD_HALF * 2, 92, roadMat, 0, 0.008, -12);
+  plane(scene, 116, ROAD_HALF * 2, roadMat, 0, 0, 0);
+  plane(scene, ROAD_HALF * 2, 92, roadMat, 0, 0.008, -12);
 
   const sidewalkMat = new THREE.MeshStandardMaterial({
     map: sidewalkTex,
@@ -1283,11 +1215,9 @@ export function createConceptScene({ canvas, chipsEl, hero, onReady, onContextLo
   const metricsEl = hero?.querySelector(".hero-metrics:not([hidden])") || null;
   const bottomEl = hero?.querySelector(".hero-bottom") || null;
   const topStrip = hero?.querySelector(".stage-mode") || null;
-  const badgeEl = hero?.querySelector("[data-concept-badge]") || null;
   let boxesOn = true;
   const projected = new THREE.Vector3();
   let viewWidth = 1;
-  let viewHeight = 1;
 
   let blockerCache = [];
   let blockerCacheAt = 0;

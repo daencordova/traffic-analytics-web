@@ -58,92 +58,7 @@ export function createActualScene({ canvas, chipsEl, hero, onReady, onContextLos
     return tex;
   }
 
-  /* ---------- Sky, water and ground textures ---------- */
-  function makeSkyTexture() {
-    const c = document.createElement("canvas");
-    c.width = 2048;
-    c.height = 1024;
-    const ctx = c.getContext("2d");
-    ctx.scale(2, 2);
-    const grad = ctx.createLinearGradient(0, 0, 0, 512);
-    grad.addColorStop(0, "#061423");
-    grad.addColorStop(0.1, "#0c263c");
-    grad.addColorStop(0.2, "#1b4159");
-    grad.addColorStop(0.27, "#4f5a68");
-    grad.addColorStop(0.305, "#b8735f");
-    grad.addColorStop(0.33, "#f0a56e");
-    grad.addColorStop(0.352, "#fbd29a");
-    grad.addColorStop(0.385, "#d18a62");
-    grad.addColorStop(0.45, "#6a5050");
-    grad.addColorStop(0.6, "#29343c");
-    grad.addColorStop(1, "#111b22");
-    ctx.fillStyle = grad;
-    ctx.fillRect(0, 0, 1024, 512);
-
-    const softEllipse = (x, y, rx, ry, color) => {
-      ctx.save();
-      ctx.translate(x, y);
-      ctx.scale(rx / 60, ry / 60);
-      const g = ctx.createRadialGradient(0, 0, 0, 0, 0, 60);
-      g.addColorStop(0, color);
-      g.addColorStop(0.6, color.replace(/[\d.]+\)$/, "0.18)"));
-      g.addColorStop(1, "rgba(0,0,0,0)");
-      ctx.fillStyle = g;
-      ctx.beginPath();
-      ctx.arc(0, 0, 60, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.restore();
-    };
-    // High cool clouds
-    for (let i = 0; i < 16; i++) {
-      const x = rnd() * 1024;
-      const y = 14 + rnd() * 92;
-      softEllipse(x, y, 70 + rnd() * 160, 6 + rnd() * 12, `rgba(14,38,60,${0.35 + rnd() * 0.25})`);
-    }
-    // Low warm cloud bands near the horizon
-    for (let i = 0; i < 22; i++) {
-      const x = rnd() * 1024;
-      const y = 118 + rnd() * 48;
-      softEllipse(x, y, 80 + rnd() * 170, 4 + rnd() * 8, `rgba(255,196,148,${0.24 + rnd() * 0.28})`);
-    }
-    for (let i = 0; i < 10; i++) {
-      const x = rnd() * 1024;
-      const y = 104 + rnd() * 36;
-      softEllipse(x, y, 90 + rnd() * 150, 5 + rnd() * 8, "rgba(52,48,66,0.62)");
-    }
-
-    // Sun halo + disc on the right of centre, low over the horizon
-    const sx = 582;
-    const sy = 172;
-    const halo = ctx.createRadialGradient(sx, sy, 4, sx, sy, 290);
-    halo.addColorStop(0, "rgba(255,240,208,0.95)");
-    halo.addColorStop(0.12, "rgba(255,206,142,0.78)");
-    halo.addColorStop(0.38, "rgba(255,152,92,0.3)");
-    halo.addColorStop(1, "rgba(255,130,80,0)");
-    ctx.fillStyle = halo;
-    ctx.fillRect(0, 0, 1024, 512);
-    const disc = ctx.createRadialGradient(sx, sy, 0, sx, sy, 23);
-    disc.addColorStop(0, "#fffaf0");
-    disc.addColorStop(0.6, "#ffe8bb");
-    disc.addColorStop(1, "rgba(255,214,150,0)");
-    ctx.fillStyle = disc;
-    ctx.beginPath();
-    ctx.arc(sx, sy, 23, 0, Math.PI * 2);
-    ctx.fill();
-
-    // Long reflection sheen under the sun on the horizon
-    const sheen = ctx.createLinearGradient(sx - 190, 0, sx + 190, 0);
-    sheen.addColorStop(0, "rgba(255,190,130,0)");
-    sheen.addColorStop(0.5, "rgba(255,224,176,0.4)");
-    sheen.addColorStop(1, "rgba(255,190,130,0)");
-    ctx.fillStyle = sheen;
-    ctx.fillRect(sx - 190, 190, 380, 20);
-
-    const tex = new THREE.CanvasTexture(c);
-    tex.colorSpace = THREE.SRGBColorSpace;
-    tex.wrapS = tex.wrapT = THREE.ClampToEdgeWrapping;
-    return tex;
-  }
+  /* ---------- Ground textures ---------- */
 
   const scene = new THREE.Scene();
   const skyDome = createSkyDome("actual", 210);
@@ -247,43 +162,6 @@ export function createActualScene({ canvas, chipsEl, hero, onReady, onContextLos
     [1, 24],
   );
 
-  const waterTex = canvasTexture(
-    256,
-    256,
-    (ctx, w, h) => {
-      const g = ctx.createLinearGradient(0, 0, 0, h);
-      g.addColorStop(0, "#1c5877");
-      g.addColorStop(0.5, "#2a7d9c");
-      g.addColorStop(1, "#194a63");
-      ctx.fillStyle = g;
-      ctx.fillRect(0, 0, w, h);
-      for (let i = 0; i < 190; i++) {
-        const warm = rnd() > 0.55;
-        ctx.fillStyle = warm
-          ? `rgba(255,182,122,${0.05 + rnd() * 0.16})`
-          : `rgba(190,236,255,${0.04 + rnd() * 0.12})`;
-        ctx.fillRect(rnd() * w, rnd() * h, 8 + rnd() * 56, 1 + rnd() * 1.6);
-      }
-    },
-    [5, 16],
-  );
-
-  const glitterTex = canvasTexture(
-    256,
-    256,
-    (ctx, w, h) => {
-      ctx.clearRect(0, 0, w, h);
-      for (let i = 0; i < 150; i++) {
-        ctx.fillStyle =
-          rnd() > 0.35
-            ? `rgba(255,224,170,${0.35 + rnd() * 0.6})`
-            : `rgba(190,235,255,${0.3 + rnd() * 0.5})`;
-        ctx.fillRect(rnd() * w, rnd() * h, 3 + rnd() * 14, 1.3);
-      }
-    },
-    [4, 14],
-  );
-
   const poolTex = canvasTexture(
     128,
     128,
@@ -347,16 +225,6 @@ export function createActualScene({ canvas, chipsEl, hero, onReady, onContextLos
     const key = `${color}-${roughness}-${metalness}`;
     if (!matCache.has(key)) {
       matCache.set(key, new THREE.MeshStandardMaterial({ color, roughness, metalness }));
-    }
-    return matCache.get(key);
-  }
-  function basicMat(color, opacity = 1, transparent = false) {
-    const key = `b-${color}-${opacity}-${transparent}`;
-    if (!matCache.has(key)) {
-      matCache.set(
-        key,
-        new THREE.MeshBasicMaterial({ color, opacity, transparent, depthWrite: !transparent }),
-      );
     }
     return matCache.get(key);
   }
@@ -515,7 +383,7 @@ export function createActualScene({ canvas, chipsEl, hero, onReady, onContextLos
       }
     `,
   });
-  const sea = plane(scene, 132, 260, seaMat, SEA_X - 66, -0.07, -58);
+  plane(scene, 132, 260, seaMat, SEA_X - 66, -0.07, -58);
   const foamMat = new THREE.MeshBasicMaterial({
     color: 0xe8f1ee,
     transparent: true,
@@ -1139,12 +1007,6 @@ export function createActualScene({ canvas, chipsEl, hero, onReady, onContextLos
   scene.add(gateGroup);
   {
     const white = new THREE.MeshBasicMaterial({ color: 0xf5f7f3, toneMapped: false });
-    const under = new THREE.MeshBasicMaterial({
-      color: 0x060c10,
-      transparent: true,
-      opacity: 0.62,
-      depthWrite: false,
-    });
     // Core ops-demo paint gate: solid white line with dark halo, end caps,
     // endpoint nodes and lane ticks. No idle glow.
     const gateLines = {};

@@ -46,6 +46,26 @@ python3 -m http.server 8000 --directory site
 Luego abre <http://localhost:8000/>. Para entrar directamente a la escena
 conceptual usa `http://localhost:8000/?scene=concept`.
 
+## Verificación local
+
+El repositorio incluye tooling de calidad (solo desarrollo; no forma parte del
+sitio publicado). Requiere Node.js >= 22.13:
+
+```bash
+npm ci --no-audit --no-fund
+npm run check:links          # referencias locales y anclas
+npm run lint:js              # ESLint sobre los scripts del sitio
+npm run validate:html        # html-validate sobre index.html
+python3 -m http.server 8765 --directory site &
+npm run audit:a11y           # pa11y (WCAG2AA)
+npm run audit:lighthouse     # Lighthouse CI (usa .lighthouserc.json)
+```
+
+La auditoría de accesibilidad se ejecuta con `prefers-reduced-motion` forzado
+(flag `--force-prefers-reduced-motion` en `.pa11yrc.json`): así pa11y audita la
+variante reducida/estática del sitio, que es la ruta accesible por diseño, y la
+navegación puede alcanzar quietud de red aunque la escena 3D anime en bucle.
+
 ## Publicación
 
 El despliegue usa **GitHub Actions**. En el repositorio:

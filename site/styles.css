@@ -114,7 +114,10 @@ h1 {
   right: 0;
   z-index: 50;
   color: var(--header-fg);
-  background: transparent;
+  /* Semi-transparent dark scrim: keeps the fixed header readable over the
+     hero (and any fallback poster) while the page is at the top; switches to
+     a light solid background once scrolled (.is-scrolled). */
+  background: rgba(7, 13, 18, 0.88);
   border-bottom: 1px solid transparent;
   transition: background 0.25s ease, border-color 0.25s ease, box-shadow 0.25s ease, color 0.25s ease;
 }
