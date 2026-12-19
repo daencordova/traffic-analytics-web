@@ -35,7 +35,7 @@ texturas, HDRIs ni modelos externos):
 Ambas escenas incluyen tres ángulos de cámara estilo CCTV (botón «Cámara»),
 selector de calidad gráfica (Auto / Calidad / Rendimiento, con tier medio para
 tablets) y sonido ambiente opcional generado proceduralmente con WebAudio (sin
-assets). Los chips de velocidad se actualizan en vivo con la simulación. En
+assets; se alterna con el botón «Sonido» o la tecla M). Los chips de velocidad se actualizan en vivo con la simulación. En
 dispositivos con `Save-Data` o `prefers-reduced-data` se muestra la imagen
 estática en lugar de la escena 3D.
 

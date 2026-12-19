@@ -7,7 +7,7 @@
   },
   "description": "Dev-only lint/audit tooling for the static Traffic Analytics landing page.",
   "scripts": {
-    "lint:js": "eslint site/script.js site/scene.js site/scene-actual.js site/scene-concept.js site/scene-env.js site/scene-overlay.js site/scene-runtime.js site/scene-theme.js site/scene-vehicles.js",
+    "lint:js": "eslint site/script.js site/scene.js site/scene-actual.js site/scene-concept.js site/scene-env.js site/scene-overlay.js site/scene-runtime.js site/scene-theme.js site/scene-vehicles.js site/scene-audio.js site/scene-quality.js",
     "validate:html": "html-validate site/index.html",
     "check:links": "python3 scripts/check_links.py site",
     "audit:a11y": "pa11y --config .pa11yrc.json http://127.0.0.1:8765/",

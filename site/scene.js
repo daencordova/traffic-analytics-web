@@ -388,9 +388,15 @@ window.addEventListener("popstate", () => {
 
 if (stage) {
   stage.addEventListener("keydown", (event) => {
-    if (event.key !== " " && event.code !== "Space") return;
     if (event.target.closest("button, a, input, textarea, select")) return;
+    const isSpace = event.key === " " || event.code === "Space";
+    const isM = event.key.toLowerCase() === "m" || event.code === "KeyM";
+    if (!isSpace && !isM) return;
     event.preventDefault();
+    if (isM) {
+      toggleSound();
+      return;
+    }
     const mode = state.mode;
     state.paused[mode] = !state.paused[mode];
     pushState(mode);
